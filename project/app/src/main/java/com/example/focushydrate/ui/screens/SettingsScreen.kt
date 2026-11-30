@@ -1,22 +1,31 @@
 package com.example.focushydrate.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.focushydrate.R
 import com.example.focushydrate.data.*
@@ -26,10 +35,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, language: String,
-                   onLanguage: (String) -> Unit, onProfile: (AccountProfile?) -> Unit,
-                   onDelete: (String) -> AccountResult, onResetData: () -> Unit, dataBusy: Boolean = false,
-                   onGoalChange: (Int) -> Unit = {}) {
+fun SettingsScreen(
+    goal: Int,
+    profile: AccountProfile,
+    accounts: LocalAccounts,
+    language: String,
+    onLanguage: (String) -> Unit,
+    onProfile: (AccountProfile?) -> Unit,
+    onDelete: (String) -> AccountResult,
+    onResetData: () -> Unit,
+    dataBusy: Boolean = false,
+    onGoalChange: (Int) -> Unit = {}
+) {
     var editing by remember { mutableStateOf<String?>(null) }
     var value by remember { mutableStateOf("") }
     var currentPassword by remember { mutableStateOf("") }
@@ -41,38 +58,97 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
     var showGoalDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val uriHandler = LocalUriHandler.current
+
     fun edit(field: String) {
-        editing = field; value = when(field) { "username" -> profile.username; "email" -> profile.email; else -> "" }
-        currentPassword = ""; confirm = ""; error = null; notice = null
+        editing = field
+        value = when (field) {
+            "username" -> profile.username
+            "email" -> profile.email
+            else -> ""
+        }
+        currentPassword = ""
+        confirm = ""
+        error = null
+        notice = null
     }
+
     fun perform(action: () -> AccountResult) {
         if (dataBusy) return
-        busy = true; error = null; notice = null
+        busy = true
+        error = null
+        notice = null
         scope.launch {
             try {
                 when (val result = withContext(Dispatchers.IO) { action() }) {
                     is AccountResult.Success -> {
-                        editing = null; value = ""; currentPassword = ""; confirm = ""
-                        notice = resources.getString(R.string.profile_saved); onProfile(result.profile)
+                        editing = null
+                        value = ""
+                        currentPassword = ""
+                        confirm = ""
+                        notice = resources.getString(R.string.profile_saved)
+                        onProfile(result.profile)
                     }
                     is AccountResult.Failure -> error = resources.accountMessage(result.issue)
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = resources.getString(R.string.error_storage) }
-            finally { busy = false }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = resources.getString(R.string.error_storage)
+            } finally {
+                busy = false
+            }
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
         LanguagePicker(language, onLanguage, !busy && !dataBusy)
-        ListItem(
-            modifier = Modifier.clip(MaterialTheme.shapes.large).clickable(enabled = !busy && !dataBusy) { showGoalDialog = true },
-            headlineContent = { Text(stringResource(R.string.daily_goal)) },
-            supportingContent = { Text(stringResource(R.string.goal_tap_to_edit)) },
-            trailingContent = { Text("$goal ml", fontWeight = FontWeight.SemiBold) }
-        )
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .clickable(enabled = !busy && !dataBusy) { showGoalDialog = true }
+        ) {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0f)),
+                headlineContent = {
+                    Text(
+                        text = stringResource(R.string.daily_goal),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                supportingContent = { Text(stringResource(R.string.goal_tap_to_edit)) },
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "$goal ml",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            )
+        }
         ReminderSettings(profile.id, !busy && !dataBusy)
         Text(stringResource(R.string.account), style = MaterialTheme.typography.titleMedium)
         ListItem(
@@ -105,16 +181,27 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
         Text(stringResource(R.string.local_account_note), style = MaterialTheme.typography.bodySmall)
         notice?.let { Text(it) }
         if (editing == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        OutlinedButton(shape = MaterialTheme.shapes.small, onClick = { confirmReset = true }, enabled = !busy && !dataBusy, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            shape = MaterialTheme.shapes.small,
+            onClick = { confirmReset = true },
+            enabled = !busy && !dataBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Text(stringResource(R.string.reset_today))
         }
-        OutlinedButton(shape = MaterialTheme.shapes.small, onClick = { perform { accounts.logout() } }, enabled = !busy && !dataBusy, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            shape = MaterialTheme.shapes.small,
+            onClick = { perform { accounts.logout() } },
+            enabled = !busy && !dataBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Text(stringResource(R.string.sign_out))
         }
         TextButton(onClick = { edit("delete") }, enabled = !busy && !dataBusy) {
             Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)
         }
     }
+
     if (showGoalDialog) {
         var selectedGoal by remember { mutableIntStateOf(goal) }
         var showCalculator by remember { mutableStateOf(false) }
@@ -144,26 +231,82 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FilledTonalButton(
-                            shape = MaterialTheme.shapes.small,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier.heightIn(min = 44.dp),
                             onClick = { selectedGoal = (selectedGoal - 250).coerceAtLeast(1000) }
-                        ) { Text("-250") }
+                        ) { Text("-250", fontWeight = FontWeight.Bold) }
                         Text(
                             text = "$selectedGoal ml",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
                         FilledTonalButton(
-                            shape = MaterialTheme.shapes.small,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            modifier = Modifier.heightIn(min = 44.dp),
                             onClick = { selectedGoal = (selectedGoal + 250).coerceAtMost(5000) }
-                        ) { Text("+250") }
+                        ) { Text("+250", fontWeight = FontWeight.Bold) }
                     }
-                    TextButton(onClick = { showCalculator = !showCalculator }) {
-                        Text(
-                            stringResource(
-                                if (showCalculator) R.string.goal_hide_calculator
-                                else R.string.goal_show_calculator
+                    if (!showCalculator) {
+                        Button(
+                            onClick = { showCalculator = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Calculate,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
                             )
-                        )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.goal_show_calculator),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { showCalculator = false },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Calculate,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.goal_hide_calculator),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowUp,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                     if (showCalculator) {
                         OutlinedTextField(
@@ -175,7 +318,8 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
                             colors = inputColors(),
                             singleLine = true,
                             label = { Text(stringResource(R.string.goal_weight_kg)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = height,
@@ -186,34 +330,133 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
                             colors = inputColors(),
                             singleLine = true,
                             label = { Text(stringResource(R.string.goal_height_cm)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Text(
                             text = stringResource(R.string.goal_activity),
                             style = MaterialTheme.typography.labelLarge
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             ActivityLevel.entries.forEach { level ->
                                 val labelRes = when (level) {
                                     ActivityLevel.LOW -> R.string.activity_low
                                     ActivityLevel.MEDIUM -> R.string.activity_medium
                                     ActivityLevel.HIGH -> R.string.activity_high
                                 }
-                                FilterChip(
-                                    selected = activity == level,
-                                    onClick = {
-                                        activity = level
-                                        recalculateIfValid(weight, height, activity)
+                                val descRes = when (level) {
+                                    ActivityLevel.LOW -> R.string.activity_low_desc
+                                    ActivityLevel.MEDIUM -> R.string.activity_medium_desc
+                                    ActivityLevel.HIGH -> R.string.activity_high_desc
+                                }
+                                val isSelected = activity == level
+                                val shortDesc = stringResource(descRes)
+                                    .substringAfter(": ")
+                                    .replaceFirstChar { it.uppercase() }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
                                     },
-                                    label = { Text(stringResource(labelRes)) }
-                                )
+                                    border = BorderStroke(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outline
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .selectable(
+                                            selected = isSelected,
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                activity = level
+                                                recalculateIfValid(weight, height, activity)
+                                            }
+                                        )
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        RadioButton(
+                                            selected = isSelected,
+                                            onClick = null
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                }
+                                            )
+                                            Text(
+                                                text = shortDesc,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
                             }
+                        }
+                        HorizontalDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = stringResource(R.string.research_title),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = stringResource(R.string.research_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val efsaUrl = stringResource(R.string.research_efsa_url)
+                            Text(
+                                text = stringResource(R.string.research_efsa_label),
+                                style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable { runCatching { uriHandler.openUri(efsaUrl) } }
+                                    .padding(vertical = 2.dp)
+                            )
+                            val namUrl = stringResource(R.string.research_nam_url)
+                            Text(
+                                text = stringResource(R.string.research_nam_label),
+                                style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable { runCatching { uriHandler.openUri(namUrl) } }
+                                    .padding(vertical = 2.dp)
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     onGoalChange(selectedGoal)
                     showGoalDialog = false
                 }) { Text(stringResource(R.string.save)) }
@@ -225,24 +468,80 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
             }
         )
     }
-    if (confirmReset) AlertDialog(onDismissRequest = { confirmReset = false },
-        title = { Text(stringResource(R.string.reset_title)) }, text = { Text(stringResource(R.string.reset_body)) },
-        confirmButton = { TextButton(onClick = { onResetData(); confirmReset = false }) { Text(stringResource(R.string.reset)) } },
-        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.reset_title)) },
+            text = { Text(stringResource(R.string.reset_body)) },
+            confirmButton = {
+                TextButton(onClick = { onResetData(); confirmReset = false }) {
+                    Text(stringResource(R.string.reset))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
     editing?.let { field ->
-        AlertDialog(onDismissRequest = { if (!busy) { editing = null; currentPassword = ""; value = ""; confirm = "" } },
-            title = { Text(stringResource(when(field) {
-                "username" -> R.string.change_username; "email" -> R.string.change_email
-                "password" -> R.string.change_password; else -> R.string.delete_account
-            })) },
+        AlertDialog(
+            onDismissRequest = {
+                if (!busy) {
+                    editing = null
+                    currentPassword = ""
+                    value = ""
+                    confirm = ""
+                }
+            },
+            title = {
+                Text(
+                    stringResource(
+                        when (field) {
+                            "username" -> R.string.change_username
+                            "email" -> R.string.change_email
+                            "password" -> R.string.change_password
+                            else -> R.string.delete_account
+                        }
+                    )
+                )
+            },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     if (field == "delete") Text(stringResource(R.string.delete_account_body))
-                    if (field == "username" || field == "email") OutlinedTextField(value, { value = it },
-                        colors = inputColors(),
-                        enabled = !busy && !dataBusy, singleLine = true, label = { Text(stringResource(if (field == "email") R.string.email else R.string.username)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = if (field == "email") KeyboardType.Email else KeyboardType.Text))
-                    if (field != "username") PasswordField(currentPassword, { currentPassword = it }, stringResource(R.string.current_password), !busy)
+                    if (field == "username" || field == "email") {
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { value = it },
+                            colors = inputColors(),
+                            enabled = !busy && !dataBusy,
+                            singleLine = true,
+                            label = {
+                                Text(
+                                    stringResource(
+                                        if (field == "email") R.string.email else R.string.username
+                                    )
+                                )
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (field == "email") KeyboardType.Email else KeyboardType.Text
+                            )
+                        )
+                    }
+                    if (field != "username") {
+                        PasswordField(
+                            currentPassword,
+                            { currentPassword = it },
+                            stringResource(R.string.current_password),
+                            !busy
+                        )
+                    }
                     if (field == "password") {
                         PasswordField(value, { value = it }, stringResource(R.string.new_password), !busy)
                         PasswordField(confirm, { confirm = it }, stringResource(R.string.confirm_password), !busy)
@@ -250,19 +549,38 @@ fun SettingsScreen(goal: Int, profile: AccountProfile, accounts: LocalAccounts, 
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
-            confirmButton = { TextButton(enabled = !busy && !dataBusy, onClick = {
-                if (field == "password" && value != confirm) error = resources.getString(R.string.error_confirm)
-                else perform {
-                    when(field) {
-                        "username" -> accounts.update(profile.id, username = value)
-                        "email" -> accounts.update(profile.id, email = value, currentPassword = currentPassword)
-                        "password" -> accounts.update(profile.id, newPassword = value, currentPassword = currentPassword)
-                        else -> onDelete(currentPassword)
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && !dataBusy,
+                    onClick = {
+                        if (field == "password" && value != confirm) {
+                            error = resources.getString(R.string.error_confirm)
+                        } else {
+                            perform {
+                                when (field) {
+                                    "username" -> accounts.update(profile.id, username = value)
+                                    "email" -> accounts.update(profile.id, email = value, currentPassword = currentPassword)
+                                    "password" -> accounts.update(profile.id, newPassword = value, currentPassword = currentPassword)
+                                    else -> onDelete(currentPassword)
+                                }
+                            }
+                        }
                     }
+                ) { Text(stringResource(if (field == "delete") R.string.delete else R.string.save)) }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy && !dataBusy,
+                    onClick = {
+                        editing = null
+                        currentPassword = ""
+                        value = ""
+                        confirm = ""
+                    }
+                ) {
+                    Text(stringResource(R.string.cancel))
                 }
-            }) { Text(stringResource(if (field == "delete") R.string.delete else R.string.save)) } },
-            dismissButton = { TextButton(enabled = !busy && !dataBusy, onClick = { editing = null; currentPassword = ""; value = ""; confirm = "" }) {
-                Text(stringResource(R.string.cancel))
-            } })
+            }
+        )
     }
 }

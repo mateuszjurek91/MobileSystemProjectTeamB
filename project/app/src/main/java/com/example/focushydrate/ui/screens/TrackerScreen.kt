@@ -62,7 +62,10 @@ import kotlin.math.atan2
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.sqrt
-
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextDecoration
 
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -84,6 +87,8 @@ fun TrackerScreen(
     val fill = if (goal > 0) (intake.toFloat() / goal).coerceIn(0f, 1f) else 0f
     var confirmReset by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    val uriHandler = LocalUriHandler.current
     val addLabel = stringResource(R.string.add_water)
     val undoLabel = stringResource(R.string.undo_water)
     val customLabel = stringResource(R.string.custom_water)
@@ -95,6 +100,9 @@ fun TrackerScreen(
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.today), style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClick = { showInfoDialog = true }) {
+                Icon(Icons.Outlined.Info, stringResource(R.string.research_title))
             }
             IconButton(enabled = !busy, onClick = { confirmReset = true }) {
                 Icon(Icons.Outlined.Refresh, stringResource(R.string.reset_today))
