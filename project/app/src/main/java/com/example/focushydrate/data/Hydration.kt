@@ -97,3 +97,7 @@ fun inclusiveDayCount(start: String, end: String): Int {
     val elapsed = requireNotNull(parser.parse(end)).time - requireNotNull(parser.parse(start)).time
     return java.util.concurrent.TimeUnit.MILLISECONDS.toDays(elapsed).toInt() + 1
 }
+
+// A local zero may represent an intentional reset while offline.
+fun mergeHistory(local: List<DailyIntake>, backup: List<DailyIntake>): List<DailyIntake> =
+    (backup + local).associateBy { it.day }.values.sortedBy { it.day }

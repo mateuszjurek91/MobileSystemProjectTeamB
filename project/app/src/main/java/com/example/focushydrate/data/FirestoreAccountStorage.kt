@@ -63,6 +63,7 @@ class FirestoreAccountStorage(
 
             // Usuń z Firestore konta usunięte przez użytkownika
             for (removedId in cachedAccounts.keys - nextMap.keys) {
+                HydrationBackup(removedId).delete()
                 accountsCollection.document(removedId).delete().await()
             }
 
