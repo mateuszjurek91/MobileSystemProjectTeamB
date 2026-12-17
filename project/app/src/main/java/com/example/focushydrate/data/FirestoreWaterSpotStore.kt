@@ -42,7 +42,7 @@ class FirestoreWaterSpotStore(
                         val lat = doc.getDouble("latitude") ?: return@mapNotNull null
                         val lon = doc.getDouble("longitude") ?: return@mapNotNull null
                         val ownerId = doc.getString("ownerId") ?: ""
-                        runCatching { WaterSpot(doc.id, name, lat, lon, ownerId) }.getOrNull()
+                        runCatching { WaterSpot(doc.id, name, lat, lon, ownerId, doc.getString("address").orEmpty()) }.getOrNull()
                     }.orEmpty()
                     trySend(list)
                 }
@@ -99,6 +99,7 @@ class FirestoreWaterSpotStore(
         val data = mapOf(
             "id" to spot.id,
             "name" to spot.name,
+            "address" to spot.address,
             "latitude" to spot.latitude,
             "longitude" to spot.longitude,
             "ownerId" to spot.ownerId,

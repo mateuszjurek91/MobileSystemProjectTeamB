@@ -11,6 +11,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -83,7 +88,7 @@ fun MapScreen(profile: AccountProfile) {
     }
 
     var feedbackSpot by remember { mutableStateOf<WaterSpot?>(null) }
-    val translations = remember(resources, resources.configuration.locales[0]) { mapTranslations(resources) }
+
     var message by remember { mutableStateOf<String?>(null) }
     var demo by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("all") }
@@ -98,6 +103,13 @@ fun MapScreen(profile: AccountProfile) {
     var reload by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     var online by remember(connectivity) { mutableStateOf(hasInternet()) }
+    val translations = remember(resources, resources.configuration.locales[0], online) {
+        mapTranslations(resources, online)
+    }
+    LaunchedEffect(online) {
+        if (online && message == resources.getString(R.string.error_offline)) message = null
+        if (online && loadError) dataAttempt++
+    }
     DisposableEffect(connectivity) {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
@@ -139,12 +151,24 @@ fun MapScreen(profile: AccountProfile) {
 
     val filterHidesUserSpots = demo && filter != "all" && !adding
     Column(Modifier.fillMaxSize()) {
+        if (!online) Text(stringResource(R.string.error_offline), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(stringResource(R.string.map_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             Text(stringResource(R.string.point_count, if (filterHidesUserSpots) 0 else spots.size), style = MaterialTheme.typography.labelMedium)
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.rating_key), style = MaterialTheme.typography.labelMedium)
+            RatingLabel(Color(0xFF15803D), "≥75%")
+            RatingLabel(Color(0xFFCA8200), "50–<75%")
+            RatingLabel(Color(0xFFC02635), "<50%")
+            RatingLabel(Color(0xFF64748B), stringResource(R.string.unrated))
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -239,7 +263,7 @@ fun MapScreen(profile: AccountProfile) {
                             settings.allowFileAccess = false
                             settings.allowContentAccess = false
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            settings.userAgentString = settings.userAgentString + " FocusHydrate/1.0 (MobileSystemProjectTeamB)"
+                            settings.userAgentString = settings.userAgentString + " FocusHydrate/2.1 (MobileSystemProjectTeamB)"
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                     if (generation != reload) return true
@@ -316,21 +340,15 @@ fun MapScreen(profile: AccountProfile) {
                 }
             }
             if (!adding) {
-                ExtendedFloatingActionButton(
-                    onClick = {
-                        if (requireInternet()) {
-                            if (loaded) adding = true
-                            else message = resources.getString(if (loadError) R.string.error_load else R.string.map_loading)
-                        }
-                    },
-                    expanded = true,
-                    shape = MaterialTheme.shapes.large,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text(stringResource(R.string.add_point)) },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 40.dp),
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                Button(
+                    enabled = online && loaded && ready,
+                    onClick = { if (requireInternet()) adding = true },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 40.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.add_point))
+                }
             }
             if (adding) {
                 ElevatedCard(
@@ -390,13 +408,21 @@ fun MapScreen(profile: AccountProfile) {
     }
 
     selectedPoint?.let { point ->
+        var street by remember(point) { mutableStateOf("") }
+        var buildingNumber by remember(point) { mutableStateOf("") }
+        var city by remember(point) { mutableStateOf("") }
+        val address = remember(street, buildingNumber, city) { SpotAddress(street, buildingNumber, city) }
+        val formatted = address.formatted
         AlertDialog(
             onDismissRequest = { if (!saving) selectedPoint = null },
             title = { Text(stringResource(R.string.new_point)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.point_body))
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(stringResource(R.string.point_body), style = MaterialTheme.typography.bodySmall)
+                    (if (online) message else stringResource(R.string.error_offline))?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     OutlinedTextField(
                         value = pointName,
                         onValueChange = { if (it.length <= 80) pointName = it },
@@ -405,6 +431,15 @@ fun MapScreen(profile: AccountProfile) {
                         label = { Text(stringResource(R.string.point_name)) },
                         singleLine = true
                     )
+                    AddressField(street, { street = it }, R.string.spot_street,
+                        R.string.street_error, address.streetValid, !saving)
+                    AddressField(buildingNumber, { buildingNumber = it }, R.string.spot_number,
+                        R.string.number_error, address.numberValid, !saving)
+                    AddressField(city, { city = it }, R.string.spot_city,
+                        R.string.city_error, address.cityValid, !saving)
+                    if (formatted != null) {
+                        Text(formatted, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    }
                     Text(
                         java.lang.String.format(java.util.Locale.US, "%.5f, %.5f", point.first, point.second),
                         style = MaterialTheme.typography.bodySmall
@@ -413,10 +448,10 @@ fun MapScreen(profile: AccountProfile) {
             },
             confirmButton = {
                 TextButton(
-                    enabled = pointName.isNotBlank() && !saving,
+                    enabled = online && formatted != null && pointName.isNotBlank() && !saving,
                     onClick = {
                         if (!requireInternet()) return@TextButton
-                        val spot = WaterSpot(UUID.randomUUID().toString(), pointName.trim(), point.first, point.second, profile.id)
+                        val spot = WaterSpot(UUID.randomUUID().toString(), pointName.trim(), point.first, point.second, profile.id, formatted ?: return@TextButton)
                         saving = true
                         scope.launch {
                             val ok = writeToMap { store.addSpot(spot) }
@@ -445,12 +480,12 @@ fun MapScreen(profile: AccountProfile) {
             text = {
                 Column {
                     Text(spot.name)
-                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    (if (online) message else stringResource(R.string.error_offline))?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = !saving,
+                    enabled = online && !saving,
                     onClick = {
                         if (!requireInternet()) return@TextButton
                         saving = true
@@ -472,7 +507,7 @@ fun MapScreen(profile: AccountProfile) {
 
     feedbackSpot?.let { spot ->
         FeedbackDialog(
-            spot, reports, profile, saving, message, pendingVotes,
+            spot, reports, profile, saving, if (online) message else stringResource(R.string.error_offline), pendingVotes, online,
             onSave = save@{ status, note ->
                 if (!requireInternet()) return@save
                 saving = true
@@ -521,7 +556,42 @@ fun MapScreen(profile: AccountProfile) {
     }
 }
 
-private fun mapTranslations(resources: android.content.res.Resources): String = JSONObject().apply {
+@Composable
+private fun AddressField(
+    value: String, onChange: (String) -> Unit, label: Int, error: Int, valid: Boolean, enabled: Boolean
+) {
+    var visited by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val showError = !valid && (value.isNotEmpty() || (visited && !focused))
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().onFocusChanged {
+            focused = it.isFocused
+            if (focused) visited = true
+        },
+        label = { Text(stringResource(label)) },
+        enabled = enabled,
+        singleLine = true,
+        colors = inputColors(),
+        isError = showError,
+        supportingText = if (showError) {
+            { Text(stringResource(if (value.isBlank()) R.string.address_required else error)) }
+        } else null
+    )
+}
+
+@Composable
+private fun RatingLabel(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(12.dp).background(color, CircleShape))
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun mapTranslations(resources: android.content.res.Resources, online: Boolean): String = JSONObject().apply {
+    put("online", online)
+    put("unrated", resources.getString(R.string.unrated))
     put("zoomIn", resources.getString(R.string.zoom_in))
     put("zoomOut", resources.getString(R.string.zoom_out))
     put("language", resources.configuration.locales[0].language)

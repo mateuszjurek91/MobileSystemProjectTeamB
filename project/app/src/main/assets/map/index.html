@@ -97,6 +97,9 @@
   const clusterLayer = L.layerGroup().addTo(map);
   let fittedSpots = false;
   let pointCountLabel = "";
+  function ratingColor(fraction) {
+    return fraction === null ? '#64748b' : fraction >= 0.75 ? '#15803d' : fraction >= 0.5 ? '#ca8200' : '#c02635';
+  }
   function groupNearbySpots() {
     clusterLayer.clearLayers();
     spotLayer.clearLayers();
@@ -121,10 +124,13 @@
         details.append(heading, makePopup());
         list.append(details);
       }
+      const total = nearby.reduce((sum, item) => sum + item.feedbackCount, 0);
+      const working = nearby.reduce((sum, item) => sum + item.workingCount, 0);
+      const groupColor = ratingColor(total ? working / total : null);
       const label = pointCountLabel.replace("%1$d", nearby.length);
       L.marker(nearby[0].marker.getLatLng(), {
         title:label, alt:label,
-        icon:L.divIcon({html:'<div class="spot">' + nearby.length + '</div>',
+        icon:L.divIcon({html:'<div class="spot" style="background:'+groupColor+'">' + nearby.length + '</div>',
           className:'', iconSize:[36,36], iconAnchor:[18,18]})
       }).bindPopup(list).addTo(clusterLayer).getElement().setAttribute("aria-label", label);
     }
@@ -140,11 +146,16 @@
         }
       }
       spots.forEach(spot => {
-        const signature = JSON.stringify([spot, text.language, accountId]);
+        const signature = JSON.stringify([spot, text.language, text.online, accountId]);
         const existing = markers.get(spot.id);
         if (existing?.signature === signature) return;
+        const fraction = spot.feedbackCount ? spot.workingCount / spot.feedbackCount : null;
+        const color = ratingColor(fraction);
+        const symbol = fraction === null ? '?' : fraction >= 0.75 ? '✓' : fraction >= 0.5 ? '~' : '!';
+        const icon = L.divIcon({html:'<div class="spot" style="background:'+color+'">'+symbol+'</div>',className:'',iconSize:[36,36],iconAnchor:[18,18]});
+        if (existing) existing.marker.setLatLng([spot.latitude, spot.longitude]).setIcon(icon);
         const marker = existing?.marker || L.marker([spot.latitude, spot.longitude], {
-          icon:L.divIcon({html:'<div class="spot">💧</div>',className:'',iconSize:[36,36],iconAnchor:[18,18]}),
+          icon,
           title:spot.name, alt:spot.name
         }).addTo(spotLayer);
         const makePopup = () => {
@@ -158,7 +169,12 @@
           const feedback = document.createElement('button');
           feedback.textContent = text.feedback + ' (' + spot.feedbackCount + ')';
           feedback.addEventListener('click', () => send('feedback', {id:spot.id}));
-          popup.append(title, document.createElement('br'), text.pointNote, document.createElement('br'));
+          remove.disabled = !text.online;
+          popup.append(title, document.createElement('br'),
+            spot.address || [spot.latitude, spot.longitude].map(v => v.toFixed(5)).join(', '),
+            document.createElement('br'),
+            fraction === null ? text.unrated : text.WORKING + ': ' + spot.workingCount + '/' + spot.feedbackCount,
+            document.createElement('br'));
           if (spot.lastFeedback) popup.append(text[spot.lastFeedback], document.createElement('br'));
           popup.append(feedback);
           if (!spot.ownerId || spot.ownerId === accountId) popup.append(document.createElement('br'), remove);
@@ -166,7 +182,7 @@
         };
         if (existing) marker.setPopupContent(makePopup());
         else marker.bindPopup(makePopup());
-        markers.set(spot.id, {marker, signature, makePopup});
+        markers.set(spot.id, {marker, signature, makePopup, workingCount:spot.workingCount, feedbackCount:spot.feedbackCount});
       });
       if (!fittedSpots && spots.length) {
         fittedSpots = true;

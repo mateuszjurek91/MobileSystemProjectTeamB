@@ -35,7 +35,7 @@ fun FeedbackStatus.label(): Int = when(this) {
 
 @Composable
 fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: AccountProfile,
-    saving: Boolean, error: String?, pendingVotes: Set<Pair<String, String>>, onSave: (FeedbackStatus, String) -> Unit,
+    saving: Boolean, error: String?, pendingVotes: Set<Pair<String, String>>, online: Boolean, onSave: (FeedbackStatus, String) -> Unit,
     onVote: (SpotFeedback, FeedbackVote) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val spotReports = remember(reports, spot.id) {
@@ -58,7 +58,7 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
             text = { Text(stringResource(R.string.feedback_delete_confirmation, spot.name)) },
             confirmButton = {
                 TextButton(
-                    enabled = existing != null && !saving,
+                    enabled = online && existing != null && !saving,
                     onClick = { confirmingDelete = false; onDelete() },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text(stringResource(R.string.delete)) }
@@ -88,7 +88,7 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                             FeedbackEntry(report, dateFormat, Modifier.weight(1f))
                             if (report.authorId != profile.id) {
                                 FeedbackVoteButtons(report, profile.id,
-                                    (report.spotId to report.authorId) !in pendingVotes,
+                                    online && (report.spotId to report.authorId) !in pendingVotes,
                                     onVote)
                             }
                         }
@@ -124,7 +124,7 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (existing != null) {
                     TextButton(
-                        enabled = !saving,
+                        enabled = online && !saving,
                         onClick = { confirmingDelete = true },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                     ) { Text(stringResource(R.string.feedback_delete)) }
@@ -142,7 +142,7 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                 }
             }
         },
-        confirmButton = { TextButton(enabled = !saving, onClick = { onSave(status, note.trim()) }) { Text(stringResource(R.string.feedback_submit)) } },
+        confirmButton = { TextButton(enabled = online && !saving, onClick = { onSave(status, note.trim()) }) { Text(stringResource(R.string.feedback_submit)) } },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(R.string.close)) } })
 }
 

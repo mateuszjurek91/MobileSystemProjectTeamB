@@ -2,8 +2,9 @@ package com.example.focushydrate.data
 
 import kotlin.math.*
 
-data class WaterSpot(val id: String, val name: String, val latitude: Double, val longitude: Double, val ownerId: String = "") {
+data class WaterSpot(val id: String, val name: String, val latitude: Double, val longitude: Double, val ownerId: String = "", val address: String = "") {
     init {
+        require(address.length <= 160)
         require(id.isNotBlank())
         require(name.isNotBlank() && name.length <= 80)
         require(validCoordinates(latitude, longitude))

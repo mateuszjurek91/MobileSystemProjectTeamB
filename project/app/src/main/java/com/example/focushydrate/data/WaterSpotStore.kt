@@ -11,7 +11,7 @@ class WaterSpotStore(context: Context) {
         return (0 until array.length()).map { index ->
             val entry = array.getJSONObject(index)
             WaterSpot(entry.getString("id"), entry.getString("name"), entry.getDouble("latitude"),
-                entry.getDouble("longitude"), entry.optString("ownerId", ""))
+                entry.getDouble("longitude"), entry.optString("ownerId", ""), entry.optString("address", ""))
         }
     }
     fun loadFeedback(): List<SpotFeedback> {
@@ -42,6 +42,8 @@ class WaterSpotStore(context: Context) {
             spots.forEach { spot ->
                 val feedback = bySpot[spot.id].orEmpty()
                 put(JSONObject().put("id", spot.id).put("name", spot.name).put("ownerId", spot.ownerId)
+                    .put("address", spot.address)
+                    .put("workingCount", feedback.count { it.status == FeedbackStatus.WORKING })
                     .put("latitude", spot.latitude).put("longitude", spot.longitude)
                     .put("feedbackCount", feedback.size).put("lastFeedback", feedback.maxByOrNull { it.createdAt }?.status?.name ?: ""))
             }
