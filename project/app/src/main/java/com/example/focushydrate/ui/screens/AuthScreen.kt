@@ -38,6 +38,7 @@ fun AuthScreen(accounts: LocalAccounts, language: String, onLanguage: (String) -
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
         LanguagePicker(language, onLanguage, !busy)
         Icon(Icons.Outlined.WaterDrop, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
         Text(stringResource(if (registration) R.string.create_account else R.string.sign_in), style = MaterialTheme.typography.titleLarge)

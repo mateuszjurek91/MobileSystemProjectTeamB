@@ -1,5 +1,5 @@
     <resources>
-        <string name="app_name">FocusHydrate</string>
+        <string name="app_name">FocusHydrate 2.1</string>
         <string name="nav_map">Mapa</string>
         <string name="nav_tracker">Licznik</string>
         <string name="nav_settings">Ustawienia</string>
@@ -88,7 +88,7 @@
         <string name="add_point">Dodaj punkt</string>
         <string name="map_legend">Poza kolorowymi obszarami: brak danych. Punkty użytkowników są niezweryfikowane.</string>
         <string name="new_point">Nowy punkt wody</string>
-        <string name="point_body">Nazwij miejsce, w którym można uzupełnić butelkę. Punkt zostanie zapisany na tym urządzeniu.</string>
+        <string name="point_body">Wpisz nazwę i adres punktu. Wszystkie pola są wymagane.</string>
         <string name="point_name">Nazwa miejsca</string>
         <string name="delete_point">Usunąć punkt?</string>
         <string name="local_point_note">Punkt dodany lokalnie. Jakość wody niezweryfikowana.</string>
@@ -177,4 +177,17 @@
         <string name="research_nam_label">National Academies / IOM (2004) — Dietary Reference Intakes for Water (DOI)</string>
         <string name="research_nam_url">https://doi.org/10.17226/10925</string>
 
-    </resources>
+        <string name="spot_street">Ulica</string>
+    <string name="spot_number">Numer budynku</string>
+    <string name="spot_city">Miasto</string>
+    <string name="address_required">Wypełnij to pole.</string>
+    <string name="street_error">Wpisz nazwę ulicy (2–80 znaków), np. 3 Maja.</string>
+    <string name="number_error">Podaj numer, np. 12, 12A, 12/3 lub 12-14 (do 16 znaków).</string>
+    <string name="city_error">Wpisz nazwę miasta (2–60 znaków), np. Łódź.</string>
+    <string name="unrated">Bez ocen</string>
+    <string name="sync_running">Synchronizacja z Firebase…</string>
+    <string name="sync_ok">Firebase • historia zsynchronizowana</string>
+    <string name="sync_root_error">Historia zapisana w chmurze. Sprawdź regułę hydration/{uid}.</string>
+    <string name="rating_key">Działa</string>
+    <string name="sync_pending">Historia zapisana lokalnie. Oczekuje na synchronizację.</string>
+</resources>

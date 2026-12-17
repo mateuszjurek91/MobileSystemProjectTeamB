@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FocusHydrate"
+rootProject.name = "FocusHydrate-2.1"
 include(":app")

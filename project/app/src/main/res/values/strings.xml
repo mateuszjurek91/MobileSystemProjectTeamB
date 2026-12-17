@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">FocusHydrate</string>
+    <string name="app_name">FocusHydrate 2.1</string>
     <string name="nav_map">Map</string>
     <string name="nav_tracker">Counter</string>
     <string name="nav_settings">Settings</string>
@@ -88,7 +88,7 @@
     <string name="add_point">Add spot</string>
     <string name="map_legend">Outside coloured areas: no data. User spots are unverified.</string>
     <string name="new_point">New refill spot</string>
-    <string name="point_body">Name the place where a bottle can be refilled. It will be saved on this device.</string>
+    <string name="point_body">Enter the name and address. All fields are required.</string>
     <string name="point_name">Place name</string>
     <string name="delete_point">Delete this spot?</string>
     <string name="local_point_note">Locally added spot. Water quality is unverified.</string>
@@ -176,4 +176,17 @@
     <string name="research_efsa_url">https://doi.org/10.2903/j.efsa.2010.1459</string>
     <string name="research_nam_label">National Academies / IOM (2004) — Dietary Reference Intakes for Water (DOI)</string>
     <string name="research_nam_url">https://doi.org/10.17226/10925</string>
+    <string name="spot_street">Street</string>
+    <string name="spot_number">Building number</string>
+    <string name="spot_city">City</string>
+    <string name="address_required">This field is required.</string>
+    <string name="street_error">Enter a street name (2–80 characters), e.g. Baker Street.</string>
+    <string name="number_error">Use a number such as 12, 12A, 12/3 or 12-14 (up to 16 characters).</string>
+    <string name="city_error">Enter a city name (2–60 characters), e.g. London.</string>
+    <string name="unrated">Unrated</string>
+    <string name="sync_running">Syncing with Firebase…</string>
+    <string name="sync_ok">Firebase • history synced</string>
+    <string name="sync_root_error">History saved in the cloud. Check the hydration/{uid} rule.</string>
+    <string name="rating_key">Working</string>
+    <string name="sync_pending">History saved locally. Sync pending.</string>
 </resources>

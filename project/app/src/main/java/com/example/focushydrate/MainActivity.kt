@@ -2,6 +2,8 @@ package com.example.focushydrate
 
 import com.example.focushydrate.ui.theme.PrimaryButton
 import android.Manifest
+import android.util.Log
+import com.google.firebase.firestore.FirebaseFirestoreException
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -237,6 +239,56 @@ private fun AccountHome(
         catch (e: Exception) { error = resources.getString(R.string.error_load) }
     }
 
+    var syncStatus by remember(profile.id) { mutableIntStateOf(R.string.sync_running) }
+    var syncCode by remember(profile.id) { mutableStateOf("") }
+    var confirmed by remember(profile.id) { mutableStateOf<List<DailyIntake>?>(null) }
+    var rootReady by remember(profile.id) { mutableStateOf(false) }
+    LaunchedEffect(profile.id, loaded, history, busy) {
+        if (!loaded || busy) return@LaunchedEffect
+        while (isActive) {
+            var stage = "auth"
+            try {
+                syncStatus = R.string.sync_running
+                syncCode = ""
+                val backup = HydrationBackup(profile.id)
+                if (confirmed == null) {
+                    stage = "profiles/get"
+                    val remote = backup.load()
+                    if (busy) return@LaunchedEffect
+                    val merged = mergeHistory(history, remote.orEmpty())
+                    if (merged != history) {
+                        store.save(profile.id, merged, async = true)
+                        history = merged
+                    }
+                    confirmed = remote
+                }
+                val snapshot = history
+                if (snapshot != confirmed) {
+                    stage = "profiles/set"
+                    backup.save(snapshot)
+                    confirmed = snapshot
+                }
+                // Independent of the actual backup so older rules cannot block it.
+                if (!rootReady) {
+                    stage = "hydration/set"
+                    backup.markRoot()
+                    rootReady = true
+                }
+                syncStatus = R.string.sync_ok
+                Log.i("HydrationSync", "Firestore: profile confirmed")
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val code = (e as? FirebaseFirestoreException)?.code?.name ?: e.javaClass.simpleName
+                Log.w("HydrationSync", "$stage $code")
+                syncStatus = if (stage == "hydration/set") R.string.sync_root_error else R.string.sync_pending
+                syncCode = " ($code)"
+                delay(30_000)
+            }
+        }
+    }
+
     // Oddzielne pytanie o wzrost i wagę po pierwszym zalogowaniu/uruchomieniu
     LaunchedEffect(loaded, canPromptMetrics, profile.id) {
         if (loaded && canPromptMetrics && !prefs.getBoolean("asked_body_metrics_${profile.id}", false)) {
@@ -360,6 +412,14 @@ private fun AccountHome(
         }
     }
     Column(Modifier.fillMaxSize()) {
+        if (loaded && currentScreen == Screen.Tracker) {
+            Text(
+                stringResource(if (busy) R.string.sync_running else syncStatus) + if (busy) "" else syncCode,
+                Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                color = if (busy || syncCode.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
         error?.let { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
         if (!loaded) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
