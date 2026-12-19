@@ -1,5 +1,9 @@
 package com.example.focushydrate.ui.screens
 
+import com.example.focushydrate.ui.theme.ActionButton
+import com.example.focushydrate.ui.theme.ActionStyle
+import com.example.focushydrate.ui.theme.MessageTone
+import com.example.focushydrate.ui.theme.StatusMessage
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -38,7 +42,7 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     goal: Int,
     profile: AccountProfile,
-    accounts: LocalAccounts,
+    accounts: Accounts,
     language: String,
     onLanguage: (String) -> Unit,
     onProfile: (AccountProfile?) -> Unit,
@@ -60,6 +64,8 @@ fun SettingsScreen(
     val resources = LocalResources.current
     val uriHandler = LocalUriHandler.current
 
+    val operationPending = busy || dataBusy
+
     fun edit(field: String) {
         editing = field
         value = when (field) {
@@ -74,7 +80,7 @@ fun SettingsScreen(
     }
 
     fun perform(action: () -> AccountResult) {
-        if (dataBusy) return
+        if (operationPending) return
         busy = true
         error = null
         notice = null
@@ -86,7 +92,8 @@ fun SettingsScreen(
                         value = ""
                         currentPassword = ""
                         confirm = ""
-                        notice = resources.getString(R.string.profile_saved)
+                        notice = result.pendingEmail?.let { resources.getString(R.string.email_verification_sent, it) }
+                            ?: resources.getString(R.string.profile_saved)
                         onProfile(result.profile)
                     }
                     is AccountResult.Failure -> error = resources.accountMessage(result.issue)
@@ -109,8 +116,6 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleLarge)
-        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
-        LanguagePicker(language, onLanguage, !busy && !dataBusy)
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f),
@@ -149,56 +154,56 @@ fun SettingsScreen(
                 }
             )
         }
-        ReminderSettings(profile.id, !busy && !dataBusy)
+        ReminderSettings(profile.id, blocked = operationPending)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
+        LanguagePicker(language, onLanguage, busy = operationPending)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Text(stringResource(R.string.account), style = MaterialTheme.typography.titleMedium)
-        ListItem(
-            modifier = Modifier.clip(MaterialTheme.shapes.large),
-            headlineContent = { Text(stringResource(R.string.username)) },
-            supportingContent = {
-                Column {
-                    Text(profile.username)
-                    TextButton(enabled = !busy && !dataBusy, onClick = { edit("username") }) {
-                        Text(stringResource(R.string.change_username))
-                    }
-                }
-            }
+        EditableAccountRow(
+            label = stringResource(R.string.username),
+            value = profile.username,
+            action = stringResource(R.string.change_username),
+            enabled = !busy && !dataBusy,
+            onClick = { edit("username") }
         )
-        ListItem(
-            modifier = Modifier.clip(MaterialTheme.shapes.large),
-            headlineContent = { Text(stringResource(R.string.email)) },
-            supportingContent = {
-                Column {
-                    Text(profile.email)
-                    TextButton(enabled = !busy && !dataBusy, onClick = { edit("email") }) {
-                        Text(stringResource(R.string.change_email))
-                    }
-                }
-            }
+        EditableAccountRow(
+            label = stringResource(R.string.email),
+            value = profile.email,
+            action = stringResource(R.string.change_email),
+            enabled = !busy && !dataBusy,
+            onClick = { edit("email") }
         )
-        TextButton(enabled = !busy && !dataBusy, onClick = { edit("password") }) {
+        ActionButton(style = ActionStyle.Secondary, busy = operationPending, modifier = Modifier.fillMaxWidth(), onClick = { edit("password") }) {
             Text(stringResource(R.string.change_password))
         }
-        Text(stringResource(R.string.local_account_note), style = MaterialTheme.typography.bodySmall)
-        notice?.let { Text(it) }
-        if (editing == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        OutlinedButton(
-            shape = MaterialTheme.shapes.small,
-            onClick = { confirmReset = true },
-            enabled = !busy && !dataBusy,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.reset_today))
-        }
-        OutlinedButton(
-            shape = MaterialTheme.shapes.small,
+        Text(stringResource(R.string.cloud_account_note), style = MaterialTheme.typography.bodySmall)
+        notice?.let { StatusMessage(it, tone = MessageTone.Success) }
+        if (editing == null) error?.let { StatusMessage(it) }
+        ActionButton(
+            style = ActionStyle.Secondary,
             onClick = { perform { accounts.logout() } },
-            enabled = !busy && !dataBusy,
+            busy = operationPending,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(stringResource(R.string.sign_out))
         }
-        TextButton(onClick = { edit("delete") }, enabled = !busy && !dataBusy) {
-            Text(stringResource(R.string.delete_account), color = MaterialTheme.colorScheme.error)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        ActionButton(
+            style = ActionStyle.Secondary,
+            onClick = { confirmReset = true },
+            busy = operationPending,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.reset_today))
+        }
+        ActionButton(
+            style = ActionStyle.Destructive,
+            onClick = { edit("delete") },
+            busy = operationPending,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.delete_account))
         }
     }
 
@@ -218,6 +223,7 @@ fun SettingsScreen(
         }
 
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { showGoalDialog = false },
             title = { Text(stringResource(R.string.daily_goal)) },
             text = {
@@ -230,13 +236,8 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilledTonalButton(
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
+                        ActionButton(
+                            style = ActionStyle.Tonal,
                             modifier = Modifier.heightIn(min = 44.dp),
                             onClick = { selectedGoal = (selectedGoal - 250).coerceAtLeast(1000) }
                         ) { Text("-250", fontWeight = FontWeight.Bold) }
@@ -245,21 +246,15 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
-                        FilledTonalButton(
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
+                        ActionButton(
+                            style = ActionStyle.Tonal,
                             modifier = Modifier.heightIn(min = 44.dp),
                             onClick = { selectedGoal = (selectedGoal + 250).coerceAtMost(5000) }
                         ) { Text("+250", fontWeight = FontWeight.Bold) }
                     }
                     if (!showCalculator) {
-                        Button(
+                        ActionButton(
                             onClick = { showCalculator = true },
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -282,10 +277,9 @@ fun SettingsScreen(
                             )
                         }
                     } else {
-                        OutlinedButton(
+                        ActionButton(
+                            style = ActionStyle.Secondary,
                             onClick = { showCalculator = false },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -456,13 +450,13 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
+                ActionButton(onClick = {
                     onGoalChange(selectedGoal)
                     showGoalDialog = false
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showGoalDialog = false }) {
+                ActionButton(style = ActionStyle.Secondary, onClick = { showGoalDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -471,16 +465,17 @@ fun SettingsScreen(
 
     if (confirmReset) {
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { confirmReset = false },
             title = { Text(stringResource(R.string.reset_title)) },
             text = { Text(stringResource(R.string.reset_body)) },
             confirmButton = {
-                TextButton(onClick = { onResetData(); confirmReset = false }) {
+                ActionButton(style = ActionStyle.Destructive, onClick = { onResetData(); confirmReset = false }) {
                     Text(stringResource(R.string.reset))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmReset = false }) {
+                ActionButton(style = ActionStyle.Secondary, onClick = { confirmReset = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -489,8 +484,9 @@ fun SettingsScreen(
 
     editing?.let { field ->
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = {
-                if (!busy) {
+                if (!operationPending) {
                     editing = null
                     currentPassword = ""
                     value = ""
@@ -520,7 +516,7 @@ fun SettingsScreen(
                             value = value,
                             onValueChange = { value = it },
                             colors = inputColors(),
-                            enabled = !busy && !dataBusy,
+                            readOnly = operationPending,
                             singleLine = true,
                             label = {
                                 Text(
@@ -539,19 +535,20 @@ fun SettingsScreen(
                             currentPassword,
                             { currentPassword = it },
                             stringResource(R.string.current_password),
-                            !busy
+                            readOnly = operationPending
                         )
                     }
                     if (field == "password") {
-                        PasswordField(value, { value = it }, stringResource(R.string.new_password), !busy)
-                        PasswordField(confirm, { confirm = it }, stringResource(R.string.confirm_password), !busy)
+                        PasswordField(value, { value = it }, stringResource(R.string.new_password), readOnly = operationPending)
+                        PasswordField(confirm, { confirm = it }, stringResource(R.string.confirm_password), readOnly = operationPending)
                     }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    error?.let { StatusMessage(it) }
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = !busy && !dataBusy,
+                ActionButton(
+                    style = if (field == "delete") ActionStyle.Destructive else ActionStyle.Primary,
+                    busy = operationPending,
                     onClick = {
                         if (field == "password" && value != confirm) {
                             error = resources.getString(R.string.error_confirm)
@@ -569,8 +566,9 @@ fun SettingsScreen(
                 ) { Text(stringResource(if (field == "delete") R.string.delete else R.string.save)) }
             },
             dismissButton = {
-                TextButton(
-                    enabled = !busy && !dataBusy,
+                ActionButton(
+                    style = ActionStyle.Secondary,
+                    busy = operationPending,
                     onClick = {
                         editing = null
                         currentPassword = ""
@@ -583,4 +581,24 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+
+@Composable
+private fun EditableAccountRow(
+    label: String,
+    value: String,
+    action: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    ListItem(
+        modifier = Modifier.clip(MaterialTheme.shapes.large)
+            .clickable(enabled = enabled, onClickLabel = action, onClick = onClick),
+        headlineContent = { Text(label) },
+        supportingContent = { Text(value) },
+        trailingContent = {
+            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    )
 }

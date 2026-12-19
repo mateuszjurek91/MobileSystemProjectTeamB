@@ -1,11 +1,16 @@
 package com.example.focushydrate.ui.screens
 
+import com.example.focushydrate.ui.theme.ActionButton
+import com.example.focushydrate.ui.theme.ActionStyle
+import com.example.focushydrate.ui.theme.ChoiceChip
+import com.example.focushydrate.ui.theme.MessageTone
+import com.example.focushydrate.ui.theme.StatusMessage
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.text.format.DateUtils
+import java.util.Calendar
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -23,12 +29,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -43,10 +52,11 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ReminderSettings(accountId: String, enabled: Boolean = true) {
+fun ReminderSettings(accountId: String, blocked: Boolean = false) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val store = remember { ReminderStore(context.applicationContext) }
@@ -59,10 +69,10 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
     var error by remember { mutableStateOf<String?>(null) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
     var permitted by remember { mutableStateOf(DrinkReminders.allowed(context)) }
-    var pickingStart by remember { mutableStateOf<Boolean?>(null) }
+    var pickingStart by remember(accountId) { mutableStateOf<Boolean?>(null) }
+    var lastSavedTimeField by remember(accountId) { mutableStateOf<Boolean?>(null) }
 
     val locale = resources.configuration.locales[0]
-    val isPolish = locale.language.equals("pl", ignoreCase = true)
 
     fun refreshState() {
         scope.launch {
@@ -100,29 +110,38 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
         }
     }
 
-    fun applyPlan(next: ReminderPlan, askPermissionIfNeeded: Boolean = false) {
-        if (busy) return
-        val normalized = next.copy(weekdays = (1..7).toSet())
+    fun applyPlan(
+        next: ReminderPlan,
+        askPermissionIfNeeded: Boolean = false,
+        editedStart: Boolean? = null
+    ) {
+        val previous = plan ?: return
+        if (busy || blocked) return
+        val dailyPlan = next.copy(weekdays = (1..7).toSet())
         busy = true
+        plan = dailyPlan
         error = null
         statusNotice = null
         scope.launch {
             try {
                 val ok = withContext(Dispatchers.IO) {
-                    DrinkReminders.update(context.applicationContext, accountId, normalized)
+                    DrinkReminders.update(context.applicationContext, accountId, dailyPlan)
                 }
                 if (ok) {
-                    plan = normalized
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    if (editedStart != null) lastSavedTimeField = editedStart
                     permitted = DrinkReminders.allowed(context)
-                    if (askPermissionIfNeeded && normalized.enabled && !permitted && Build.VERSION.SDK_INT >= 33) {
+                    if (askPermissionIfNeeded && dailyPlan.enabled && !permitted && Build.VERSION.SDK_INT >= 33) {
                         permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 } else {
+                    plan = previous
                     error = resources.getString(R.string.error_storage)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                plan = previous
                 error = resources.getString(R.string.error_storage)
             } finally {
                 busy = false
@@ -138,15 +157,17 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
             val current = plan
             if (current == null) {
                 Text(stringResource(R.string.drink_reminders), style = MaterialTheme.typography.titleMedium)
-                if (error == null) {
+                val loadError = error
+                if (loadError == null) {
                     CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 } else {
-                    TextButton(onClick = { error = null; attempt++ }) {
-                        Text(stringResource(R.string.retry))
+                    StatusMessage(loadError) {
+                        ActionButton(onClick = { error = null; attempt++ }) {
+                            Text(stringResource(R.string.retry))
+                        }
                     }
                 }
             } else {
-                val editable = enabled && !busy
                 val nextTimestamp = remember(current, lastDrinkAt, permitted) {
                     if (!current.enabled || !permitted) null
                     else nextReminder(current, System.currentTimeMillis(), lastDrinkAt)
@@ -159,7 +180,7 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
                         .clip(RoundedCornerShape(12.dp))
                         .toggleable(
                             value = current.enabled,
-                            enabled = editable,
+                            enabled = !blocked,
                             role = Role.Switch,
                             onValueChange = { turnOn ->
                                 val next = current.copy(
@@ -184,49 +205,36 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = formatNextStatus(nextTimestamp, current.enabled, permitted, isPolish, locale),
+                            text = formatNextStatus(resources, nextTimestamp, current.enabled, permitted, locale),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Switch(checked = current.enabled, onCheckedChange = null, enabled = editable)
+                    Switch(checked = current.enabled, onCheckedChange = null)
                 }
 
                 AnimatedVisibility(visible = current.enabled) {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if (!permitted) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.reminders_blocked),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    TextButton(
-                                        enabled = editable,
-                                        contentPadding = PaddingValues(0.dp),
-                                        onClick = {
-                                            val intent = if (Build.VERSION.SDK_INT >= 26) {
-                                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                            } else {
-                                                Intent(
-                                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                    Uri.parse("package:${context.packageName}")
-                                                )
-                                            }
-                                            runCatching { context.startActivity(intent) }
-                                                .onFailure { error = resources.getString(R.string.error_storage) }
+                            StatusMessage(stringResource(R.string.reminders_blocked)) {
+                                ActionButton(
+                                    style = ActionStyle.Secondary,
+                                    busy = blocked,
+                                    onClick = {
+                                        val intent = if (Build.VERSION.SDK_INT >= 26) {
+                                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        } else {
+                                            Intent(
+                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
                                         }
-                                    ) {
-                                        Text(stringResource(R.string.reminder_system_settings))
+                                        runCatching { context.startActivity(intent) }
+                                            .onFailure { error = resources.getString(R.string.error_storage) }
                                     }
+                                ) {
+                                    Text(stringResource(R.string.reminder_system_settings))
                                 }
                             }
                         }
@@ -237,30 +245,35 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
                                 text = stringResource(R.string.reminder_interval),
                                 style = MaterialTheme.typography.labelLarge
                             )
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 listOf(30, 60, 120, 180).forEach { minutes ->
                                     val selected = current.intervalMinutes == minutes
-                                    FilterChip(
+                                    ChoiceChip(
                                         selected = selected,
-                                        enabled = editable,
+
                                         onClick = {
                                             if (!selected) applyPlan(current.copy(intervalMinutes = minutes))
                                         },
-                                        modifier = Modifier.weight(1f),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surface,
-                                            labelColor = MaterialTheme.colorScheme.onSurface
-                                        ),
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                        leadingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    Icons.Filled.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(FilterChipDefaults.IconSize)
+                                                )
+                                            }
+                                        } else null,
                                         label = {
                                             Text(
-                                                text = formatIntervalLabel(minutes, isPolish),
-                                                modifier = Modifier.fillMaxWidth(),
-                                                textAlign = TextAlign.Center,
+                                                text = if (minutes % 60 == 0) {
+                                                    stringResource(R.string.reminder_hours_short, minutes / 60)
+                                                } else {
+                                                    stringResource(R.string.reminder_minutes, minutes)
+                                                },
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                                 maxLines = 1
                                             )
@@ -278,43 +291,46 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
                             TimeBox(
                                 label = stringResource(R.string.reminder_start),
                                 minutes = current.startMinute,
-                                enabled = editable,
+                                active = (pickingStart ?: lastSavedTimeField) == true,
+                                enabled = !blocked,
                                 modifier = Modifier.weight(1f),
-                                onClick = { pickingStart = true }
+                                onClick = { if (!busy) pickingStart = true }
                             )
                             TimeBox(
                                 label = stringResource(R.string.reminder_end),
                                 minutes = current.endMinute,
-                                enabled = editable,
+                                active = (pickingStart ?: lastSavedTimeField) == false,
+                                enabled = !blocked,
                                 modifier = Modifier.weight(1f),
-                                onClick = { pickingStart = false }
+                                onClick = { if (!busy) pickingStart = false }
                             )
                         }
 
                         // 3. Przycisk testu powiadomień
-                        OutlinedButton(
-                            shape = MaterialTheme.shapes.small,
-                            enabled = editable && permitted,
+                        ActionButton(
+                            style = ActionStyle.Secondary,
+                            enabled = permitted,
+                            busy = blocked,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 val sent = DrinkReminders.sendTest(context.applicationContext)
                                 statusNotice = if (sent) {
-                                    if (isPolish) "Wysłano powiadomienie testowe." else "Test notification sent."
+                                    resources.getString(R.string.reminder_test_sent)
                                 } else {
                                     resources.getString(R.string.error_storage)
                                 }
                             }
                         ) {
-                            Text(if (isPolish) "Wyślij testowe powiadomienie" else "Send test notification")
+                            Text(stringResource(R.string.reminder_test_send))
                         }
                     }
                 }
 
                 statusNotice?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    StatusMessage(it, tone = MessageTone.Info)
                 }
                 error?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    StatusMessage(it)
                 }
             }
         }
@@ -330,7 +346,11 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
             initialMinute = initialMinutes % 60,
             is24Hour = true
         )
+        val picked = timeState.hour * 60 + timeState.minute
+        val end = if (picked == 0) 1440 else picked
+        val valid = if (isStartDialog) picked < currentPlan.endMinute else end > currentPlan.startMinute
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { pickingStart = null },
             title = {
                 Text(
@@ -340,39 +360,31 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
                 )
             },
             text = {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    TimePicker(state = timeState)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TimePicker(
+                        state = timeState,
+                        colors = TimePickerDefaults.colors(
+                            timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
+                            timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    )
+                    if (!valid) {
+                        StatusMessage(stringResource(R.string.reminder_time_order))
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val picked = timeState.hour * 60 + timeState.minute
-                    val nextPlan = if (isStartDialog) {
-                        val safeStart = picked.coerceIn(0, 1438)
-                        val safeEnd = if (currentPlan.endMinute <= safeStart) {
-                            (safeStart + 60).coerceAtMost(1440)
-                        } else {
-                            currentPlan.endMinute
-                        }
-                        currentPlan.copy(startMinute = safeStart, endMinute = safeEnd)
-                    } else {
-                        val normalizedEnd = if (picked == 0) 1440 else picked
-                        val safeEnd = normalizedEnd.coerceIn(1, 1440)
-                        val safeStart = if (currentPlan.startMinute >= safeEnd) {
-                            (safeEnd - 60).coerceAtLeast(0)
-                        } else {
-                            currentPlan.startMinute
-                        }
-                        currentPlan.copy(startMinute = safeStart, endMinute = safeEnd)
-                    }
+                ActionButton(enabled = valid, onClick = {
+                    val nextPlan = if (isStartDialog) currentPlan.copy(startMinute = picked)
+                    else currentPlan.copy(endMinute = end)
                     pickingStart = null
-                    applyPlan(nextPlan)
+                    applyPlan(nextPlan, editedStart = isStartDialog)
                 }) {
                     Text(stringResource(R.string.save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pickingStart = null }) {
+                ActionButton(style = ActionStyle.Secondary, onClick = { pickingStart = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -384,28 +396,31 @@ fun ReminderSettings(accountId: String, enabled: Boolean = true) {
 private fun TimeBox(
     label: String,
     minutes: Int,
+    active: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.semantics { selected = active },
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        color = MaterialTheme.colorScheme.surface
+        border = if (active) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant),
+        color = if (active) colors.primaryContainer else colors.surface,
+        contentColor = if (active) colors.onPrimaryContainer else colors.onSurface
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
                 )
                 Text(
                     text = formatMinuteOfDay(minutes),
@@ -414,9 +429,10 @@ private fun TimeBox(
                 )
             }
             Icon(
-                imageVector = Icons.Outlined.AccessTime,
+                imageVector = if (active) Icons.Filled.Check else Icons.Outlined.AccessTime,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                modifier = Modifier.size(20.dp),
+                tint = if (active) colors.onPrimaryContainer else colors.primary
             )
         }
     }
@@ -426,29 +442,31 @@ private fun formatMinuteOfDay(minutes: Int): String =
     if (minutes >= 1440) "24:00"
     else String.format(Locale.ROOT, "%02d:%02d", minutes / 60, minutes % 60)
 
-private fun formatIntervalLabel(minutes: Int, isPolish: Boolean): String = when (minutes) {
-    30 -> "30 min"
-    60 -> if (isPolish) "1 godz." else "1 hr"
-    120 -> if (isPolish) "2 godz." else "2 hrs"
-    180 -> if (isPolish) "3 godz." else "3 hrs"
-    else -> "$minutes min"
-}
-
 private fun formatNextStatus(
+    resources: android.content.res.Resources,
     nextMillis: Long?,
     enabled: Boolean,
     permitted: Boolean,
-    isPolish: Boolean,
     locale: Locale
 ): String {
-    if (!enabled) return if (isPolish) "Wyłączone" else "Off"
-    if (!permitted) return if (isPolish) "Wymaga zgody na powiadomienia" else "Notification permission required"
-    if (nextMillis == null) return if (isPolish) "Wyłączone" else "Off"
+    if (!enabled) return resources.getString(R.string.reminder_status_off)
+    if (!permitted) return resources.getString(R.string.reminder_status_permission)
+    if (nextMillis == null) return resources.getString(R.string.reminder_status_unscheduled)
 
-    val timeText = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(nextMillis))
-    return if (DateUtils.isToday(nextMillis)) {
-        if (isPolish) "Następne: dziś o $timeText" else "Next: today at $timeText"
-    } else {
-        if (isPolish) "Następne: jutro o $timeText" else "Next: tomorrow at $timeText"
+    val today = Calendar.getInstance()
+    val tomorrow = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+    val next = Calendar.getInstance().apply { timeInMillis = nextMillis }
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(nextMillis))
+    return when {
+        next.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+            next.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR) ->
+            resources.getString(R.string.reminder_status_today, time)
+        next.get(Calendar.YEAR) == tomorrow.get(Calendar.YEAR) &&
+            next.get(Calendar.DAY_OF_YEAR) == tomorrow.get(Calendar.DAY_OF_YEAR) ->
+            resources.getString(R.string.reminder_status_tomorrow, time)
+        else -> resources.getString(
+            R.string.reminder_status_date,
+            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(nextMillis))
+        )
     }
 }

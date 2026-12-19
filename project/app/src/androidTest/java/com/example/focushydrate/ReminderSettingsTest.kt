@@ -10,10 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.focushydrate.data.*
@@ -46,9 +44,9 @@ class ReminderSettingsTest {
         DrinkReminders.refresh(isolated)
         names.forEach { base.deleteSharedPreferences(it) }
     }
-    @Test fun invalidTimesAreRejectedAndValidSettingsSurviveRestoration() {
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent {
+    @Test fun savedIntervalIsSelectedAndCancellingTimeEditPreservesSchedule() {
+        val store = ReminderStore(isolated)
+        compose.setContent {
             val registry = requireNotNull(androidx.activity.compose.LocalActivityResultRegistryOwner.current)
             CompositionLocalProvider(
                 LocalContext provides isolated,
@@ -59,31 +57,49 @@ class ReminderSettingsTest {
                 }
             }
         }
-        compose.waitUntil(10000) { compose.onAllNodesWithText(base.getString(R.string.reminders_enable)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(base.getString(R.string.reminders_enable)).performScrollTo().performClick()
-        compose.onNodeWithText(base.getString(R.string.drink_reminders)).performScrollTo()
-        val screenshot = compose.onRoot().captureToImage().asAndroidBitmap()
-        java.io.File(base.externalCacheDir, "reminder-settings.png").outputStream().use {
-            screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
-        }
-        compose.onNodeWithText(base.getString(R.string.reminder_start)).performScrollTo().performTextReplacement("25:00")
-        compose.onNodeWithText(base.getString(R.string.reminders_save)).performScrollTo().performClick()
-        compose.onNodeWithText(base.getString(R.string.reminder_invalid)).assertExists()
-        assertFalse(ReminderStore(isolated).load(profile.id).enabled)
-        compose.onNodeWithText(base.getString(R.string.reminder_start)).performScrollTo().performTextReplacement("09:15")
-        restoration.emulateSavedInstanceStateRestore()
-        compose.waitUntil(10000) { compose.onAllNodesWithText("09:15").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText(base.getString(R.string.reminders_save)).performScrollTo().performClick()
-        compose.waitUntil(10000) { ReminderStore(isolated).load(profile.id).enabled }
-        val restored = ReminderStore(isolated).load(profile.id)
-        assertEquals(555, restored.startMinute)
-        assertEquals(1320, restored.endMinute)
-        assertEquals(120, restored.intervalMinutes)
-        compose.onNodeWithText(base.getString(R.string.reminders_enable)).performScrollTo().performClick()
-        compose.onNodeWithText(base.getString(R.string.reminders_save)).performScrollTo().performClick()
+        val title = base.getString(R.string.drink_reminders)
+        val toggle = compose.onNode(hasText(title) and hasClickAction())
         compose.waitUntil(10000) {
-            !ReminderStore(isolated).load(profile.id).enabled && ReminderStore(isolated).token() == null
+            compose.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }
-        assertNull(ReminderStore(isolated).token())
+        toggle.performScrollTo().performClick()
+        compose.waitUntil(10000) { store.load(profile.id).enabled }
+
+        val interval = compose.onNodeWithText(base.getString(R.string.reminder_minutes, 30))
+        val start = compose.onNode(hasText(base.getString(R.string.reminder_start)) and hasClickAction())
+        // Keep the save in flight while checking the controls.
+        synchronized(DrinkReminders) {
+            interval.performScrollTo().performClick()
+            interval.assertIsEnabled().assertIsSelected()
+            start.assertIsEnabled()
+            toggle.assertIsEnabled()
+        }
+        compose.waitUntil(10000) { store.load(profile.id).intervalMinutes == 30 }
+        interval.assertIsSelected()
+
+        val plan = store.load(profile.id)
+        for (resId in listOf(R.string.reminder_start, R.string.reminder_end)) {
+            val label = base.getString(resId)
+            val button = compose.onNode(hasText(label) and hasClickAction())
+            button.performScrollTo().assertIsNotSelected().performClick()
+            compose.onNode(hasText(label) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            compose.onNodeWithText(base.getString(R.string.cancel)).performClick()
+            button.assertIsNotSelected()
+            assertEquals(plan, store.load(profile.id))
+        }
+
+        val startLabel = base.getString(R.string.reminder_start)
+        val end = compose.onNode(hasText(base.getString(R.string.reminder_end)) and hasClickAction())
+        start.performClick()
+        compose.onNodeWithText(base.getString(R.string.save)).performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodes(isSelected() and hasText(startLabel)).fetchSemanticsNodes().isNotEmpty()
+        }
+        start.assertIsSelected()
+
+        end.performClick()
+        compose.onNodeWithText(base.getString(R.string.cancel)).performClick()
+        start.assertIsSelected()
+        end.assertIsNotSelected()
     }
 }

@@ -17,7 +17,7 @@ interface AccountStorage {
 }
 enum class AccountIssue { EMAIL, USERNAME, PASSWORD, EXISTS, CREDENTIALS, CURRENT_PASSWORD, STORAGE }
 sealed interface AccountResult {
-    data class Success(val profile: AccountProfile?) : AccountResult
+    data class Success(val profile: AccountProfile?, val pendingEmail: String? = null) : AccountResult
     data class Failure(val issue: AccountIssue) : AccountResult
 }
 
@@ -37,13 +37,30 @@ object Passwords {
     private fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 }
 
-class LocalAccounts(private val storage: AccountStorage) {
-    fun current(): AccountProfile? {
+interface Accounts {
+    fun current(): AccountProfile?
+    fun register(email: String, username: String, password: String, consent: Boolean): AccountResult
+    fun login(email: String, password: String): AccountResult
+    fun update(
+        id: String,
+        username: String? = null,
+        email: String? = null,
+        newPassword: String? = null,
+        currentPassword: String = "",
+        consent: Boolean? = null
+    ): AccountResult
+    fun verifyPassword(id: String, password: String): Boolean
+    fun delete(id: String, password: String): AccountResult
+    fun logout(): AccountResult
+}
+
+class LocalAccounts(private val storage: AccountStorage) : Accounts {
+    override fun current(): AccountProfile? {
         val snapshot = storage.read()
         return snapshot.accounts.find { it.profile.id == snapshot.sessionId }?.profile
     }
     @Synchronized
-    fun register(email: String, username: String, password: String, consent: Boolean): AccountResult {
+    override fun register(email: String, username: String, password: String, consent: Boolean): AccountResult {
         val cleanEmail = email.trim().lowercase(Locale.ROOT)
         validate(cleanEmail, username.trim(), password)?.let { return AccountResult.Failure(it) }
         val snapshot = storage.read()
@@ -52,15 +69,15 @@ class LocalAccounts(private val storage: AccountStorage) {
         return persist(snapshot.copy(accounts = snapshot.accounts + AccountRecord(profile, Passwords.create(password)), sessionId = profile.id), profile)
     }
     @Synchronized
-    fun login(email: String, password: String): AccountResult {
+    override fun login(email: String, password: String): AccountResult {
         val snapshot = storage.read()
         val record = snapshot.accounts.find { it.profile.email.equals(email.trim(), ignoreCase = true) }
         if (record == null || !Passwords.matches(password, record.password)) return AccountResult.Failure(AccountIssue.CREDENTIALS)
         return persist(snapshot.copy(sessionId = record.profile.id), record.profile)
     }
     @Synchronized
-    fun update(id: String, username: String? = null, email: String? = null,
-        newPassword: String? = null, currentPassword: String = "", consent: Boolean? = null): AccountResult {
+    override fun update(id: String, username: String?, email: String?,
+        newPassword: String?, currentPassword: String, consent: Boolean?): AccountResult {
         val snapshot = storage.read()
         val record = snapshot.accounts.find { it.profile.id == id && snapshot.sessionId == id }
             ?: return AccountResult.Failure(AccountIssue.CREDENTIALS)
@@ -74,13 +91,13 @@ class LocalAccounts(private val storage: AccountStorage) {
         val updated = record.copy(profile = profile, password = newPassword?.let(Passwords::create) ?: record.password)
         return persist(snapshot.copy(accounts = snapshot.accounts.map { if (it.profile.id == id) updated else it }), profile)
     }
-    fun verifyPassword(id: String, password: String): Boolean {
+    override fun verifyPassword(id: String, password: String): Boolean {
         val snapshot = storage.read()
         val record = snapshot.accounts.find { it.profile.id == id && snapshot.sessionId == id } ?: return false
         return Passwords.matches(password, record.password)
     }
     @Synchronized
-    fun delete(id: String, password: String): AccountResult {
+    override fun delete(id: String, password: String): AccountResult {
         val snapshot = storage.read()
         val record = snapshot.accounts.find { it.profile.id == id && snapshot.sessionId == id }
             ?: return AccountResult.Failure(AccountIssue.CREDENTIALS)
@@ -88,7 +105,7 @@ class LocalAccounts(private val storage: AccountStorage) {
         return persist(snapshot.copy(accounts = snapshot.accounts.filterNot { it.profile.id == id }, sessionId = null), null)
     }
     @Synchronized
-    fun logout(): AccountResult = persist(storage.read().copy(sessionId = null), null)
+    override fun logout(): AccountResult = persist(storage.read().copy(sessionId = null), null)
     private fun persist(snapshot: AccountsSnapshot, profile: AccountProfile?): AccountResult =
         if (storage.write(snapshot)) AccountResult.Success(profile) else AccountResult.Failure(AccountIssue.STORAGE)
     private fun validate(email: String, username: String, password: String?): AccountIssue? = when {

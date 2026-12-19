@@ -118,4 +118,24 @@ class ReminderInstrumentedTest {
         assertTrue(DrinkReminders.deliver(context, intent(profile.id, newToken)))
         assertNull(ReminderStore(context).token())
     }
+    @Test fun bootAndClockChangesRecreateAlarmAndInvalidatePreviousToken() {
+        val profile = register()
+        val store = ReminderStore(context)
+        val schedule = plan()
+        assertTrue(store.save(profile.id, schedule))
+        assertNull(store.token())
+
+        assertTrue(handleReminderBroadcast(context, Intent(Intent.ACTION_BOOT_COMPLETED)))
+        val bootToken = requireNotNull(store.token())
+        assertEquals(schedule, store.load(profile.id))
+
+        assertTrue(handleReminderBroadcast(context, Intent(Intent.ACTION_TIME_CHANGED)))
+        val clockToken = requireNotNull(store.token())
+        assertNotEquals(bootToken, clockToken)
+        assertFalse(DrinkReminders.deliver(context, intent(profile.id, bootToken)))
+
+        assertTrue(handleReminderBroadcast(context, Intent(Intent.ACTION_TIMEZONE_CHANGED)))
+        assertNotEquals(clockToken, requireNotNull(store.token()))
+        assertEquals(schedule, store.load(profile.id))
+    }
 }

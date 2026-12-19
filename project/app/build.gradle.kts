@@ -4,6 +4,10 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val firebaseAccountsEnabled = providers.gradleProperty("focusHydrate.firebaseAccounts")
+    .map(String::toBooleanStrict)
+    .orElse(false)
+
 android {
     namespace = "com.example.focushydrate"
     compileSdk {
@@ -16,8 +20,12 @@ android {
         targetSdk = 37
         versionCode = 3
         versionName = "2.1"
+        buildConfigField("boolean", "FIREBASE_ACCOUNTS", firebaseAccountsEnabled.get().toString())
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        if (providers.gradleProperty("android.testInstrumentationRunnerArguments.firebaseEmulators").orNull != "true") {
+            testInstrumentationRunnerArguments["notAnnotation"] = "com.example.focushydrate.RequiresFirebaseEmulators"
+        }
     }
 
     buildTypes {
@@ -30,8 +38,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

@@ -1,5 +1,8 @@
 package com.example.focushydrate.ui.screens
 
+import com.example.focushydrate.ui.theme.ActionButton
+import com.example.focushydrate.ui.theme.ActionStyle
+import com.example.focushydrate.ui.theme.StatusMessage
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -53,18 +56,20 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
 
     if (confirmingDelete) {
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { confirmingDelete = false },
             title = { Text(stringResource(R.string.feedback_delete)) },
             text = { Text(stringResource(R.string.feedback_delete_confirmation, spot.name)) },
             confirmButton = {
-                TextButton(
-                    enabled = online && existing != null && !saving,
-                    onClick = { confirmingDelete = false; onDelete() },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ActionButton(
+                    style = ActionStyle.Destructive,
+                    enabled = online && existing != null,
+                    busy = saving,
+                    onClick = { confirmingDelete = false; onDelete() }
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingDelete = false }) { Text(stringResource(R.string.cancel)) }
+                ActionButton(style = ActionStyle.Secondary, onClick = { confirmingDelete = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
         return
@@ -72,13 +77,14 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
 
     if (reading) {
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { reading = false },
             title = { Text(stringResource(R.string.feedback_read_title)) },
             text = {
                 LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item {
                         Text(spot.name, style = MaterialTheme.typography.titleMedium)
-                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        error?.let { StatusMessage(it) }
                     }
                     if (spotReports.isEmpty()) item { Text(stringResource(R.string.feedback_empty)) }
                     items(spotReports, key = { it.authorId }) { report ->
@@ -88,7 +94,7 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                             FeedbackEntry(report, dateFormat, Modifier.weight(1f))
                             if (report.authorId != profile.id) {
                                 FeedbackVoteButtons(report, profile.id,
-                                    online && (report.spotId to report.authorId) !in pendingVotes,
+                                    online, (report.spotId to report.authorId) in pendingVotes,
                                     onVote)
                             }
                         }
@@ -96,13 +102,13 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                 }
             },
             confirmButton = {
-                TextButton(onClick = { reading = false }) { Text(stringResource(R.string.feedback_back)) }
+                ActionButton(onClick = { reading = false }) { Text(stringResource(R.string.feedback_back)) }
             }
         )
         return
     }
 
-    AlertDialog(onDismissRequest = { if (!saving) onDismiss() },
+    AlertDialog(shape = MaterialTheme.shapes.large, onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(spot.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -117,16 +123,16 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                         }
                     }
                 }
-                OutlinedTextField(note, { if (it.length <= 500) note = it }, Modifier.fillMaxWidth(), enabled = !saving,
+                OutlinedTextField(note, { if (it.length <= 500) note = it }, Modifier.fillMaxWidth(), readOnly = saving,
                     colors = inputColors(),
                     label = { Text(stringResource(R.string.feedback_note)) }, minLines = 2, maxLines = 4,
                     supportingText = { Text("${note.length}/500") })
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let { StatusMessage(it) }
                 if (existing != null) {
-                    TextButton(
-                        enabled = online && !saving,
-                        onClick = { confirmingDelete = true },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ActionButton(
+                        style = ActionStyle.Destructive,
+                        enabled = online, busy = saving,
+                        onClick = { confirmingDelete = true }
                     ) { Text(stringResource(R.string.feedback_delete)) }
                 }
                 HorizontalDivider()
@@ -136,14 +142,14 @@ fun FeedbackDialog(spot: WaterSpot, reports: List<SpotFeedback>, profile: Accoun
                     FeedbackEntry(report, dateFormat, maxNoteLines = 2)
                 }
                 if (spotReports.isNotEmpty()) {
-                    OutlinedButton(shape = MaterialTheme.shapes.small, enabled = !saving, onClick = { reading = true }, modifier = Modifier.fillMaxWidth()) {
+                    ActionButton(style = ActionStyle.Secondary, busy = saving, onClick = { reading = true }, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.feedback_read))
                     }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = online && !saving, onClick = { onSave(status, note.trim()) }) { Text(stringResource(R.string.feedback_submit)) } },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(R.string.close)) } })
+        confirmButton = { ActionButton(enabled = online, busy = saving, onClick = { onSave(status, note.trim()) }) { Text(stringResource(R.string.feedback_submit)) } },
+        dismissButton = { ActionButton(style = ActionStyle.Secondary, busy = saving, onClick = onDismiss) { Text(stringResource(R.string.close)) } })
 }
 
 @Composable
@@ -164,7 +170,7 @@ private fun FeedbackEntry(report: SpotFeedback, dateFormat: DateFormat,
 }
 
 @Composable
-private fun FeedbackVoteButtons(report: SpotFeedback, viewerId: String, enabled: Boolean,
+private fun FeedbackVoteButtons(report: SpotFeedback, viewerId: String, enabled: Boolean, busy: Boolean,
     onVote: (SpotFeedback, FeedbackVote) -> Unit) {
     Row {
         FeedbackVote.entries.forEach { vote ->
@@ -178,7 +184,16 @@ private fun FeedbackVoteButtons(report: SpotFeedback, viewerId: String, enabled:
                 FeedbackVote.LIKE -> if (checked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
                 FeedbackVote.DISLIKE -> if (checked) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown
             }
-            IconToggleButton(checked = checked, enabled = enabled, onCheckedChange = { onVote(report, vote) }) {
+            val colors = IconButtonDefaults.iconToggleButtonColors()
+            IconToggleButton(
+                checked = checked,
+                enabled = enabled && !busy,
+                colors = if (enabled && busy) colors.copy(
+                    disabledContainerColor = if (checked) colors.checkedContainerColor else colors.containerColor,
+                    disabledContentColor = if (checked) colors.checkedContentColor else colors.contentColor
+                ) else colors,
+                onCheckedChange = { onVote(report, vote) }
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(icon, contentDescription = stringResource(label, count), modifier = Modifier.size(20.dp))
                     Text(count.toString(), style = MaterialTheme.typography.labelSmall)

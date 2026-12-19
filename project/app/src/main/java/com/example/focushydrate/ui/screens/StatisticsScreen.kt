@@ -1,13 +1,17 @@
 package com.example.focushydrate.ui.screens
 
+import com.example.focushydrate.ui.theme.ActionIconButton
+import com.example.focushydrate.ui.theme.ChoiceChip
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -21,15 +25,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +51,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val locale = LocalConfiguration.current.locales[0]
+    val haptics = LocalHapticFeedback.current
     var month by rememberSaveable { mutableStateOf(Days.monthStart(today)) }
     var selected by rememberSaveable { mutableStateOf(today) }
     var range by rememberSaveable { mutableStateOf(HistoryRange.WEEK) }
@@ -66,16 +72,23 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
+            ActionIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) }
             Text(stringResource(R.string.statistics), style = MaterialTheme.typography.titleLarge)
         }
-        Text(stringResource(R.string.line_chart), style = MaterialTheme.typography.titleLarge)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HistoryRange.entries.forEach { item ->
-                FilterChip(selected = range == item, onClick = { range = item }, label = { Text(stringResource(when(item) {
-                    HistoryRange.WEEK -> R.string.week; HistoryRange.MONTH -> R.string.month
-                    HistoryRange.YEAR -> R.string.year; HistoryRange.ALL -> R.string.all_time
-                })) })
+                val label = when (item) {
+                    HistoryRange.WEEK -> R.string.week
+                    HistoryRange.MONTH -> R.string.month
+                    HistoryRange.YEAR -> R.string.year
+                    HistoryRange.ALL -> R.string.all_time
+                }
+                ChoiceChip(
+                    selected = range == item,
+                    onClick = { range = item },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    label = { Text(stringResource(label)) }
+                )
             }
         }
         val totalLabel = stringResource(R.string.total_intake, number.format(total))
@@ -88,27 +101,30 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                 Text(totalLabel, fontWeight = FontWeight.SemiBold)
                 Text(averageLabel, style = MaterialTheme.typography.bodyMedium)
                 val hasEntries = history.any { it.day >= rangeStart(history, range, today) && it.day <= today }
-                if (!hasEntries) Text(stringResource(R.string.no_entries_in_period))
-                val summary = stringResource(R.string.chart_summary, totalLabel, averageLabel)
-                IntakeChart(points, summary)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    val pattern = if (range == HistoryRange.WEEK || range == HistoryRange.MONTH) "d MMM" else "MMM yyyy"
-                    points.firstOrNull()?.let { Text(SimpleDateFormat(pattern, locale).format(Days.calendar(it.day).time), fontSize = 12.sp) }
-                    points.lastOrNull()?.let { Text(SimpleDateFormat(pattern, locale).format(Days.calendar(it.day).time), fontSize = 12.sp) }
+                if (hasEntries) {
+                    val summary = stringResource(R.string.chart_summary, totalLabel, averageLabel)
+                    IntakeChart(points, summary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val pattern = if (range == HistoryRange.WEEK || range == HistoryRange.MONTH) "d MMM" else "MMM yyyy"
+                        points.firstOrNull()?.let { Text(SimpleDateFormat(pattern, locale).format(Days.calendar(it.day).time), fontSize = 12.sp) }
+                        points.lastOrNull()?.let { Text(SimpleDateFormat(pattern, locale).format(Days.calendar(it.day).time), fontSize = 12.sp) }
+                    }
+                    Text(stringResource(if (range == HistoryRange.WEEK || range == HistoryRange.MONTH) R.string.chart_daily else R.string.chart_monthly),
+                        style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Text(stringResource(R.string.no_entries_in_period))
                 }
-                Text(stringResource(if (range == HistoryRange.WEEK || range == HistoryRange.MONTH) R.string.chart_daily else R.string.chart_monthly),
-                    style = MaterialTheme.typography.bodySmall)
             }
         }
         Card {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { month = Days.shiftMonth(month, -1) }) {
+                    ActionIconButton(onClick = { month = Days.shiftMonth(month, -1) }) {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, stringResource(R.string.previous_month))
                     }
                     Text(SimpleDateFormat("LLLL yyyy", locale).format(Days.calendar(month).time),
                         Modifier.weight(1f), fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    IconButton(enabled = month < Days.monthStart(today), onClick = { month = Days.shiftMonth(month, 1) }) {
+                    ActionIconButton(enabled = month < Days.monthStart(today), onClick = { month = Days.shiftMonth(month, 1) }) {
                         Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, stringResource(R.string.next_month))
                     }
                 }
@@ -119,25 +135,46 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
+                val selectedDate = SimpleDateFormat("d MMMM yyyy", locale).format(Days.calendar(selected).time)
+                if (selectedEntry != null) {
+                    Text(
+                        stringResource(R.string.day_progress, selectedDate, selectedEntry.millilitres,
+                            selectedEntry.goal, (selectedEntry.progress * 100).toInt()),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text("$selectedDate · ${stringResource(R.string.no_entry)}", style = MaterialTheme.typography.bodyMedium)
+                }
                 slots.chunked(7).forEach { week ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         (week + List(7 - week.size) { null }).forEach { day ->
                             if (day == null) Spacer(Modifier.weight(1f).heightIn(min = 48.dp))
                             else {
                                 val entry = lookup[day]
-                                val fraction = entry?.progress ?: 0f
                                 val future = day > today
-                                val label = if (future) stringResource(R.string.future_day)
+                                val fraction = if (future) 0f else entry?.progress ?: 0f
+                                val label = if (future) "$day · ${stringResource(R.string.future_day)}"
                                     else if (entry == null) "$day: ${stringResource(R.string.no_entry)}"
                                     else stringResource(R.string.day_progress, day, entry.millilitres, entry.goal, (fraction * 100).toInt())
                                 val shape = RoundedCornerShape(10.dp)
                                 val selection = if (day == selected) {
                                     Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                                 } else Modifier
+                                val colors = MaterialTheme.colorScheme
+                                val interaction = if (future) {
+                                    val source = remember(day) { MutableInteractionSource() }
+                                    val pressed by source.collectIsPressedAsState()
+                                    Modifier.background(if (pressed) colors.outlineVariant else colors.surfaceContainerLow)
+                                        .clickable(interactionSource = source, indication = ripple(color = colors.primary)) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                                        }
+                                } else {
+                                    Modifier.background(colors.surfaceContainerLow)
+                                        .then(selection)
+                                        .selectable(selected = day == selected) { selected = day }
+                                }
                                 Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .then(selection)
-                                    .clickable(enabled = !future) { selected = day }
+                                    .then(interaction)
                                     .semantics { contentDescription = label }) {
                                     Canvas(Modifier.matchParentSize()) {
                                         val waterColor = Color(0xFF68BDD1).copy(alpha = 0.65f)
@@ -183,9 +220,7 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                         }
                     }
                 }
-                if (selectedEntry != null) Text(stringResource(R.string.day_progress, selected,
-                    selectedEntry.millilitres, selectedEntry.goal, (selectedEntry.progress * 100).toInt()), style = MaterialTheme.typography.bodySmall)
-                else Text("$selected · ${stringResource(R.string.no_entry)}", style = MaterialTheme.typography.bodySmall)
+
             }
         }
     }

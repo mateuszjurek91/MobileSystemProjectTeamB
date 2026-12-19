@@ -4,8 +4,8 @@ FocusHydrate is an Android app that helps students log water intake and remember
 
 - **Tracker** logs water in one tap, with a default portion of 250 ml and an adjustable daily goal.
 - **Statistics** show intake in a calendar and charts for the last 7, 30 or 365 days, or the full history.
-- **Refill map** lets users add shared refill points and leave feedback. It uses Leaflet, OpenStreetMap tiles and Cloud Firestore. Searching for tap-water quality by city is outside the M2 scope.
-- **Settings** let users manage their account, switch between Polish and English, and schedule Android drinking reminders by day, time and interval.
+- **Refill map** lets users add shared refill points and leave feedback. It uses Leaflet, OpenStreetMap tiles and Cloud Firestore.
+- **Settings** let users manage their account, switch between Polish and English, and schedule Android drinking reminders every day within a configurable time window and interval.
 
 ## Run the app
 
@@ -35,8 +35,6 @@ The last command requires a running emulator or a connected phone.
 Intake history, daily goals, reminder settings and the signed-in account ID are stored on the device. Account records, shared refill points and feedback use Cloud Firestore. OpenStreetMap supplies the map background.
 
 Tracker and Statistics read local data once the account is open. Use an internet connection for first launch and registration. Reopening the app offline depends on cached account data. The map may display cached tiles or points, and adding points or posting feedback requires a connection.
-
-The optional coloured areas are labelled as fictional demo data. Use them to demonstrate filtering and use verified local information for decisions about drinking water.
 
 ## Architecture
 

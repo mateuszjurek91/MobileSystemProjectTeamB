@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.example.focushydrate.BuildConfig
 import com.example.focushydrate.MainActivity
 import com.example.focushydrate.R
 import com.example.focushydrate.data.*
@@ -21,7 +22,8 @@ object DrinkReminders {
     private const val ACTION = "com.example.focushydrate.DRINK_REMINDER"
 
     private fun currentAccountId(context: Context): String? =
-        context.getSharedPreferences("local_accounts", Context.MODE_PRIVATE)
+        if (BuildConfig.FIREBASE_ACCOUNTS) FirebaseAccounts().current()?.id
+        else context.getSharedPreferences("local_accounts", Context.MODE_PRIVATE)
             .getString("session", null)
             ?: LocalAccounts(PreferencesAccountStorage(context)).current()?.id
 
@@ -136,16 +138,18 @@ class ReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread({
             try {
-                when (intent.action) {
-                    Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-                    Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
-                    "android.app.action.APP_BLOCK_STATE_CHANGED",
-                    "android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED" -> DrinkReminders.refresh(context)
-                    else -> DrinkReminders.deliver(context, intent)
-                }
+                handleReminderBroadcast(context, intent)
             } finally {
                 pending.finish()
             }
         }, "drink-reminder").start()
     }
 }
+internal fun handleReminderBroadcast(context: Context, intent: Intent): Boolean =
+    when (intent.action) {
+        Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+        Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+        "android.app.action.APP_BLOCK_STATE_CHANGED",
+        "android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED" -> DrinkReminders.refresh(context)
+        else -> DrinkReminders.deliver(context, intent)
+    }

@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function owns(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    match /hydration/{uid} {
+      allow get, create, update, delete: if owns(uid);
+
+      match /profiles/{profileId} {
+        allow get, create, update, delete: if owns(uid) && profileId == uid;
+      }
+    }
+
+    match /water_spots/{spotId} {
+      allow read: if signedIn();
+      allow create: if owns(request.resource.data.ownerId)
+        && request.resource.data.id == spotId;
+      allow delete: if owns(resource.data.ownerId);
+    }
+
+    match /spot_feedback/{feedbackId} {
+      function ownsSpot(spotId) {
+        let path = /databases/$(database)/documents/water_spots/$(spotId);
+        return signedIn() && exists(path) && owns(get(path).data.ownerId);
+      }
+
+      function ownVoteOnly() {
+        let before = resource.data.get('votes', {});
+        let after = request.resource.data.get('votes', {});
+        let uid = request.auth.uid;
+        return uid != resource.data.authorId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+          && after.diff(before).affectedKeys().hasOnly([uid])
+          && after.get(uid, null) in [null, 'LIKE', 'DISLIKE'];
+      }
+
+      allow read: if signedIn();
+      allow create: if owns(request.resource.data.authorId)
+        && feedbackId == request.resource.data.spotId + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/water_spots/$(request.resource.data.spotId))
+        && !request.resource.data.keys().hasAny(['votes']);
+      allow update: if signedIn() && (ownVoteOnly()
+        || (owns(resource.data.authorId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['authorName', 'status', 'note', 'createdAt'])));
+      allow delete: if owns(resource.data.authorId) || ownsSpot(resource.data.spotId);
+    }
+  }
+}

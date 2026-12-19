@@ -1,6 +1,9 @@
 package com.example.focushydrate
 
-import com.example.focushydrate.ui.theme.PrimaryButton
+import com.example.focushydrate.ui.theme.ActionButton
+import com.example.focushydrate.ui.theme.ActionStyle
+import com.example.focushydrate.ui.theme.ChoiceChip
+import com.example.focushydrate.ui.theme.StatusMessage
 import android.Manifest
 import android.util.Log
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -24,6 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +73,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun HydrationApp(trackerRequest: Int = 0) {
     val context = LocalContext.current
-    val accounts = remember { LocalAccounts(FirestoreAccountStorage(context.applicationContext)) }
+    val accounts = remember {
+        if (BuildConfig.FIREBASE_ACCOUNTS) FirebaseAccounts()
+        else LocalAccounts(FirestoreAccountStorage(context.applicationContext))
+    }
     val launchPrefs = remember {
         context.applicationContext.getSharedPreferences("app_launch_prefs", Context.MODE_PRIVATE)
     }
@@ -169,8 +177,8 @@ fun HydrationApp(trackerRequest: Int = 0) {
         when {
             loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             loadError -> Column(Modifier.align(Alignment.Center).padding(24.dp)) {
-                Text(stringResource(R.string.error_load))
-                PrimaryButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
+                StatusMessage(stringResource(R.string.error_load))
+                ActionButton(onClick = { attempt++ }) { Text(stringResource(R.string.retry)) }
             }
             profile == null -> AuthScreen(accounts, language, onLanguage) { profile = it }
             else -> profile?.let { active ->
@@ -193,7 +201,7 @@ fun HydrationApp(trackerRequest: Int = 0) {
 @Composable
 private fun AccountHome(
     profile: AccountProfile,
-    accounts: LocalAccounts,
+    accounts: Accounts,
     language: String,
     onLanguage: (String) -> Unit,
     trackerRequest: Int,
@@ -202,6 +210,7 @@ private fun AccountHome(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val haptics = LocalHapticFeedback.current
     val store = remember { HydrationStore(context.applicationContext) }
     val prefs = remember { context.applicationContext.getSharedPreferences("focushydrate_ui_prefs", Context.MODE_PRIVATE) }
     var history by remember { mutableStateOf<List<DailyIntake>>(emptyList()) }
@@ -216,6 +225,7 @@ private fun AccountHome(
     var currentScreen by rememberSaveable { mutableStateOf(Screen.Tracker) }
     var statistics by rememberSaveable { mutableStateOf(false) }
     var undoStack by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var shortUndoAttempts by remember(profile.id) { mutableIntStateOf(0) }
     var showBodyMetricsDialog by rememberSaveable(profile.id) { mutableStateOf(false) }
 
     val isPolish = resources.configuration.locales[0].language.equals("pl", ignoreCase = true)
@@ -228,53 +238,45 @@ private fun AccountHome(
     }
     var today by remember { mutableStateOf(Days.key()) }
     val scope = rememberCoroutineScope()
+    var confirmed by remember(profile.id) { mutableStateOf<List<DailyIntake>?>(null) }
+    fun undoPortions(day: String, entries: List<DailyIntake>): List<Int> =
+        store.loadUndoPortions(profile.id, day, entries.find { it.day == day }?.millilitres ?: 0)
+
     LaunchedEffect(profile.id, retry) {
         loaded = false; error = null; undoStack = emptyList()
         try {
             history = withContext(Dispatchers.IO) { store.load(profile.id) }
             goal = withContext(Dispatchers.IO) { store.loadGoal(profile.id) }
+            confirmed = withContext(Dispatchers.IO) { store.loadConfirmedBackup(profile.id) }
+            today = Days.key()
+            undoStack = undoPortions(today, history)
             loaded = true
         }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = resources.getString(R.string.error_load) }
     }
 
-    var syncStatus by remember(profile.id) { mutableIntStateOf(R.string.sync_running) }
-    var syncCode by remember(profile.id) { mutableStateOf("") }
-    var confirmed by remember(profile.id) { mutableStateOf<List<DailyIntake>?>(null) }
     var rootReady by remember(profile.id) { mutableStateOf(false) }
     LaunchedEffect(profile.id, loaded, history, busy) {
-        if (!loaded || busy) return@LaunchedEffect
+        if (!loaded || busy || (confirmed == history && rootReady)) return@LaunchedEffect
         while (isActive) {
             var stage = "auth"
             try {
-                syncStatus = R.string.sync_running
-                syncCode = ""
                 val backup = HydrationBackup(profile.id)
-                if (confirmed == null) {
-                    stage = "profiles/get"
-                    val remote = backup.load()
-                    if (busy) return@LaunchedEffect
-                    val merged = mergeHistory(history, remote.orEmpty())
-                    if (merged != history) {
-                        store.save(profile.id, merged, async = true)
-                        history = merged
-                    }
-                    confirmed = remote
-                }
-                val snapshot = history
-                if (snapshot != confirmed) {
-                    stage = "profiles/set"
-                    backup.save(snapshot)
-                    confirmed = snapshot
-                }
+                stage = "profiles/reconcile"
+                val local = history
+                val merged = backup.reconcile(local, confirmed)
+                if (busy || history != local) return@LaunchedEffect
+                store.saveConfirmedBackup(profile.id, merged)
+                confirmed = merged
+                history = merged
+                undoStack = undoPortions(today, merged)
                 // Independent of the actual backup so older rules cannot block it.
                 if (!rootReady) {
                     stage = "hydration/set"
                     backup.markRoot()
                     rootReady = true
                 }
-                syncStatus = R.string.sync_ok
                 Log.i("HydrationSync", "Firestore: profile confirmed")
                 break
             } catch (e: CancellationException) {
@@ -282,8 +284,6 @@ private fun AccountHome(
             } catch (e: Exception) {
                 val code = (e as? FirebaseFirestoreException)?.code?.name ?: e.javaClass.simpleName
                 Log.w("HydrationSync", "$stage $code")
-                syncStatus = if (stage == "hydration/set") R.string.sync_root_error else R.string.sync_pending
-                syncCode = " ($code)"
                 delay(30_000)
             }
         }
@@ -299,9 +299,9 @@ private fun AccountHome(
     LaunchedEffect(Unit) {
         while (isActive) {
             val currentDay = Days.key()
-            if (currentDay != today) {
+            if (currentDay != today && !busy) {
                 today = currentDay
-                undoStack = emptyList()
+                undoStack = undoPortions(currentDay, history)
             }
             delay(15_000)
         }
@@ -319,14 +319,21 @@ private fun AccountHome(
                 val day = Days.key()
                 if (day != today) {
                     today = day
-                    undoStack = emptyList()
+                    undoStack = undoPortions(day, history)
                 }
                 val next = logWater(history, day, amount, goal)
-                val saved = withContext(Dispatchers.IO) { store.save(profile.id, next, System.currentTimeMillis()) }
+                val previous = history.find { it.day == day }?.millilitres ?: 0
+                val added = next.first { it.day == day }.millilitres - previous
+                if (added == 0) return@launch
+                val portions = undoStack + added
+                val saved = withContext(Dispatchers.IO) {
+                    store.saveWithUndoPortions(profile.id, next, day, portions, System.currentTimeMillis())
+                }
                 if (saved) {
                     history = next
-                    undoStack = undoStack + amount
+                    if (today == day) undoStack = portions
                     error = null
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     withContext(Dispatchers.IO) { DrinkReminders.refresh(context.applicationContext) }
                 } else {
                     error = resources.getString(R.string.error_storage)
@@ -337,7 +344,6 @@ private fun AccountHome(
         }
     }
     fun undoLastWater() {
-        val lastAmount = undoStack.lastOrNull() ?: return
         if (busy || !loaded) return
         busy = true
         scope.launch {
@@ -345,17 +351,20 @@ private fun AccountHome(
                 val day = Days.key()
                 if (day != today) {
                     today = day
-                    undoStack = emptyList()
-                    return@launch
+                    undoStack = undoPortions(day, history)
                 }
-                val previous = history.find { it.day == day }?.millilitres ?: 0
-                val toRemove = minOf(lastAmount, previous)
-                val next = logWater(history, day, -toRemove, goal)
-                val saved = withContext(Dispatchers.IO) { store.save(profile.id, next, null) }
+                val lastAmount = undoStack.lastOrNull() ?: return@launch
+                val portions = undoStack.dropLast(1)
+                val next = logWater(history, day, -lastAmount, goal)
+                val saved = withContext(Dispatchers.IO) {
+                    store.saveWithUndoPortions(profile.id, next, day, portions)
+                }
                 if (saved) {
                     history = next
-                    undoStack = undoStack.dropLast(1)
+                    if (today == day) undoStack = portions
+                    shortUndoAttempts = 0
                     error = null
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     withContext(Dispatchers.IO) { DrinkReminders.refresh(context.applicationContext) }
                 } else {
                     error = resources.getString(R.string.error_storage)
@@ -373,11 +382,14 @@ private fun AccountHome(
                 val day = Days.key(); today = day
                 val previous = history.find { it.day == day }?.millilitres ?: 0
                 val next = logWater(history, day, -previous, goal)
-                val saved = withContext(Dispatchers.IO) { store.save(profile.id, next, null) }
+                val saved = withContext(Dispatchers.IO) {
+                    store.saveWithUndoPortions(profile.id, next, day, emptyList())
+                }
                 if (saved) {
                     history = next
-                    undoStack = emptyList()
+                    if (today == day) undoStack = emptyList()
                     error = null
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     withContext(Dispatchers.IO) { DrinkReminders.refresh(context.applicationContext) }
                 } else {
                     error = resources.getString(R.string.error_storage)
@@ -403,6 +415,7 @@ private fun AccountHome(
                     goal = newGoal
                     history = updatedHistory
                     error = null
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 } else {
                     error = resources.getString(R.string.error_storage)
                 }
@@ -412,19 +425,11 @@ private fun AccountHome(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (loaded && currentScreen == Screen.Tracker) {
-            Text(
-                stringResource(if (busy) R.string.sync_running else syncStatus) + if (busy) "" else syncCode,
-                Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                color = if (busy || syncCode.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-        error?.let { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
+        error?.let { StatusMessage(it, Modifier.padding(12.dp)) }
         if (!loaded) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (error == null) CircularProgressIndicator()
-                else PrimaryButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
+                else ActionButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
             }
         } else Box(Modifier.weight(1f).fillMaxWidth()) {
             val intake = history.find { it.day == today }?.millilitres ?: 0
@@ -442,25 +447,37 @@ private fun AccountHome(
                     onUndoWater = { undoLastWater() },
                     onResetData = { resetTodayWater() },
                     onStatistics = { statistics = true },
-                    busy = busy
+                    busy = busy,
+                    showUndoHint = shortUndoAttempts >= 3,
+                    onShortUndoPress = { shortUndoAttempts = (shortUndoAttempts + 1).coerceAtMost(3) }
                 )
                 Screen.Settings -> SettingsScreen(goal, profile, accounts, language, onLanguage, onProfile,
                     onGoalChange = { changeGoal(it) },
                     onDelete = { password ->
-                        if (!accounts.verifyPassword(profile.id, password)) AccountResult.Failure(AccountIssue.CURRENT_PASSWORD)
-                        else if (!store.delete(profile.id) ||
-                            !WaterSpotStore(context.applicationContext).deleteAccountData(profile.id) ||
-                            !FirestoreWaterSpotStore().deleteAccountDataBlocking(profile.id) ||
-                            !ReminderStore(context.applicationContext).delete(profile.id))
-                            AccountResult.Failure(AccountIssue.STORAGE)
-                        else {
-                            prefs.edit()
-                                .remove("default_amount_${profile.id}")
-                                .remove("asked_body_metrics_${profile.id}")
-                                .remove("weight_${profile.id}")
-                                .remove("height_${profile.id}")
-                                .apply()
-                            accounts.delete(profile.id, password)
+                        when {
+                            !accounts.verifyPassword(profile.id, password) ->
+                                AccountResult.Failure(AccountIssue.CURRENT_PASSWORD)
+                            !FirestoreWaterSpotStore().deleteAccountDataBlocking(profile.id) ->
+                                AccountResult.Failure(AccountIssue.STORAGE)
+                            else -> {
+                                val result = accounts.delete(profile.id, password)
+                                if (result is AccountResult.Success) {
+                                    val historyCleared = store.delete(profile.id)
+                                    val mapCleared = WaterSpotStore(context.applicationContext).deleteAccountData(profile.id)
+                                    val remindersCleared = ReminderStore(context.applicationContext).delete(profile.id)
+                                    val preferencesCleared = prefs.edit()
+                                        .remove("default_amount_${profile.id}")
+                                        .remove("asked_body_metrics_${profile.id}")
+                                        .remove("weight_${profile.id}")
+                                        .remove("height_${profile.id}")
+                                        .commit()
+                                    if (!(historyCleared && mapCleared && remindersCleared && preferencesCleared)) {
+                                        Log.w("AccountDeletion", "Could not clear all local account data")
+                                    }
+                                    DrinkReminders.refresh(context.applicationContext)
+                                }
+                                result
+                            }
                         }
                     }, onResetData = { resetTodayWater() }, dataBusy = busy)
             }
@@ -490,6 +507,7 @@ private fun AccountHome(
         }
 
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { dismissMetricsPrompt() },
             title = {
                 Text(
@@ -539,7 +557,7 @@ private fun AccountHome(
                                 ActivityLevel.MEDIUM -> R.string.activity_medium
                                 ActivityLevel.HIGH -> R.string.activity_high
                             }
-                            FilterChip(
+                            ChoiceChip(
                                 selected = activity == level,
                                 onClick = { activity = level },
                                 label = { Text(stringResource(labelRes)) }
@@ -578,10 +596,11 @@ private fun AccountHome(
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = calculatedGoal != null && !busy,
+                ActionButton(
+                    enabled = calculatedGoal != null,
+                    busy = busy,
                     onClick = {
-                        val nextGoal = calculatedGoal ?: return@TextButton
+                        val nextGoal = calculatedGoal ?: return@ActionButton
                         prefs.edit()
                             .putBoolean("asked_body_metrics_${profile.id}", true)
                             .putInt("weight_${profile.id}", validWeight!!)
@@ -595,7 +614,7 @@ private fun AccountHome(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { dismissMetricsPrompt() }) {
+                ActionButton(style = ActionStyle.Secondary, onClick = { dismissMetricsPrompt() }) {
                     Text(if (isPolish) "Pomiń" else "Skip")
                 }
             }

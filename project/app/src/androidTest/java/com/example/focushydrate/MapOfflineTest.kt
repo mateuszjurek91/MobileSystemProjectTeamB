@@ -9,7 +9,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performClick
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
@@ -40,7 +41,7 @@ class MapOfflineTest {
             }
         }
 
-        compose.onNodeWithText(resources.getString(R.string.add_point)).assertIsNotEnabled()
+        compose.onNodeWithText(resources.getString(R.string.add_point)).assertIsEnabled().performClick()
         compose.onNodeWithText(resources.getString(R.string.error_offline)).assertIsDisplayed()
         compose.onNodeWithText(resources.getString(R.string.choose_point)).assertDoesNotExist()
         onView(isAssignableFrom(WebView::class.java))

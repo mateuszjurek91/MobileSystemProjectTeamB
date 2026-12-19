@@ -13,6 +13,17 @@ class BackupTest {
         assertEquals(listOf(old, reset), merged)
         assertEquals(merged, mergeHistory(merged, remote))
     }
+    @Test fun concurrentChangesOnDifferentDaysArePreserved() {
+        val first = DailyIntake("2026-01-01", 500)
+        val second = DailyIntake("2026-01-02", 750)
+        val reset = first.copy(millilitres = 0)
+        val remoteUpdate = second.copy(millilitres = 1000)
+        assertEquals(
+            listOf(reset, remoteUpdate),
+            reconcileBackup(listOf(reset, second), listOf(first, second), listOf(first, remoteUpdate))
+        )
+    }
+
     @Test fun legacySpotHasNoAddress() {
         assertEquals("", WaterSpot("id", "Park", 52.0, 21.0).address)
     }

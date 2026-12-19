@@ -1,5 +1,7 @@
 package com.example.focushydrate.ui.screens
 
+import com.example.focushydrate.ui.theme.ActionIconButton
+import com.example.focushydrate.ui.theme.ChoiceChip
 import android.content.res.Resources
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
@@ -31,24 +33,33 @@ fun Resources.accountMessage(issue: AccountIssue): String = getString(when (issu
 })
 
 @Composable
-fun PasswordField(value: String, onChange: (String) -> Unit, label: String, enabled: Boolean = true) {
+fun PasswordField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    readOnly: Boolean = false,
+    error: String? = null,
+    hint: String? = null
+) {
     var visible by remember { mutableStateOf(false) }
     OutlinedTextField(value, onChange, modifier = Modifier.fillMaxWidth(), label = { Text(label) },
         shape = MaterialTheme.shapes.medium,
         colors = inputColors(),
-        enabled = enabled, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        isError = error != null,
+        supportingText = (error ?: hint)?.let { message -> { Text(message) } },
+        readOnly = readOnly, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = { IconButton(onClick = { visible = !visible }) {
+        trailingIcon = { ActionIconButton(onClick = { visible = !visible }) {
             Icon(if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                 stringResource(if (visible) R.string.hide_password else R.string.show_password))
         } })
 }
 
 @Composable
-fun LanguagePicker(language: String, onLanguage: (String) -> Unit, enabled: Boolean = true) {
+fun LanguagePicker(language: String, onLanguage: (String) -> Unit, busy: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FilterChip(selected = language == "en", enabled = enabled, onClick = { onLanguage("en") }, label = { Text("English") })
-        FilterChip(selected = language == "pl", enabled = enabled, onClick = { onLanguage("pl") }, label = { Text("Polski") })
+        ChoiceChip(selected = language == "en", onClick = { if (!busy) onLanguage("en") }, label = { Text("English") })
+        ChoiceChip(selected = language == "pl", onClick = { if (!busy) onLanguage("pl") }, label = { Text("Polski") })
     }
 }
 

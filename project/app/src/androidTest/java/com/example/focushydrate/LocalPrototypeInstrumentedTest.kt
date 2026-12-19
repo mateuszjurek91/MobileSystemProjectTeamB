@@ -45,6 +45,58 @@ class LocalPrototypeInstrumentedTest {
         assertTrue(store.load("second").isEmpty())
         assertTrue(store.delete("first")); assertTrue(store.load("first").isEmpty())
     }
+
+    @Test fun undoPortionsSurviveReopeningAndStayWithTheirAccountAndDay() {
+        val day = "2026-11-06"
+        val total = DailyIntake(day, 650)
+        val store = HydrationStore(isolated)
+        assertTrue(store.saveWithUndoPortions("first", listOf(total), day, listOf(250, 400)))
+
+        val reopened = HydrationStore(isolated)
+        assertEquals(listOf(250, 400), reopened.loadUndoPortions("first", day, 650))
+        assertTrue(reopened.loadUndoPortions("second", day, 650).isEmpty())
+        assertEquals(listOf(250, 400), reopened.loadUndoPortions("first", day, 750))
+
+        val remaining = total.copy(millilitres = 250)
+        assertTrue(reopened.saveWithUndoPortions("first", listOf(remaining), day, listOf(250)))
+        assertEquals(listOf(remaining), HydrationStore(isolated).load("first"))
+        assertEquals(listOf(250), HydrationStore(isolated).loadUndoPortions("first", day, 250))
+        assertTrue(reopened.loadUndoPortions("first", "2026-11-07", 0).isEmpty())
+        assertTrue(reopened.loadUndoPortions("first", day, 250).isEmpty())
+    }
+
+    @Test fun undoDoesNotUseLegacyTotalsOrInferredPortions() {
+        val day = "2026-11-06"
+        val store = HydrationStore(isolated)
+        assertTrue(store.save("first", listOf(DailyIntake(day, 650))))
+        isolated.getSharedPreferences("hydration_history", Context.MODE_PRIVATE).edit()
+            .putString("undo_portions_first", """["2026-11-06",650]""")
+            .commit()
+
+        assertTrue(store.loadUndoPortions("first", day, 650).isEmpty())
+        assertEquals(650, store.load("first").single().millilitres)
+        assertTrue(store.saveWithUndoPortions("first", listOf(DailyIntake(day, 900)), day, listOf(250)))
+        assertEquals(listOf(250), HydrationStore(isolated).loadUndoPortions("first", day, 900))
+    }
+    @Test fun confirmedBackupSurvivesReopeningAndPreservesOfflineReset() {
+        val first = DailyIntake("2026-11-05", 500)
+        val second = DailyIntake("2026-11-06", 250)
+        val reset = second.copy(millilitres = 0)
+        val remoteUpdate = first.copy(millilitres = 750)
+        val store = HydrationStore(isolated)
+        store.saveConfirmedBackup("first", listOf(first, second))
+        assertTrue(store.save("first", listOf(first, reset)))
+
+        val reopened = HydrationStore(isolated)
+        assertNull(reopened.loadConfirmedBackup("other"))
+        assertEquals(
+            listOf(remoteUpdate, reset),
+            reconcileBackup(reopened.load("first"), reopened.loadConfirmedBackup("first"), listOf(remoteUpdate, second))
+        )
+        assertTrue(reopened.delete("first"))
+        assertNull(reopened.loadConfirmedBackup("first"))
+    }
+
     @Test fun deletingOwnerRemovesOwnedSpotsAndTheirReportsOnly() {
         val store = WaterSpotStore(isolated)
         store.save(listOf(WaterSpot("first", "First", 52.0, 19.0, "owner1"), WaterSpot("second", "Second", 51.0, 20.0, "owner2")))

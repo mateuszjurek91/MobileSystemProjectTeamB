@@ -1,6 +1,11 @@
 package com.example.focushydrate.ui.screens
 
-import com.example.focushydrate.ui.theme.PrimaryButton
+import com.example.focushydrate.ui.theme.ActionButton
+import com.example.focushydrate.ui.theme.ActionIconButton
+import com.example.focushydrate.ui.theme.ActionStyle
+import com.example.focushydrate.ui.theme.ChoiceChip
+import com.example.focushydrate.ui.theme.HoldConfirmationButton
+import com.example.focushydrate.ui.theme.StatusMessage
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -20,7 +25,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -44,13 +48,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -62,11 +73,6 @@ import kotlin.math.atan2
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.sqrt
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextDecoration
-
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -81,54 +87,76 @@ fun TrackerScreen(
     onUndoWater: () -> Unit,
     onResetData: () -> Unit,
     onStatistics: () -> Unit,
-    busy: Boolean = false
+    busy: Boolean = false,
+    showUndoHint: Boolean = false,
+    onShortUndoPress: () -> Unit = {}
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
-    val fill = if (goal > 0) (intake.toFloat() / goal).coerceIn(0f, 1f) else 0f
+    val progress = if (goal > 0) intake.toDouble() / goal else 0.0
+    val fill = progress.coerceIn(0.0, 1.0).toFloat()
     var confirmReset by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
-    var showInfoDialog by remember { mutableStateOf(false) }
-    val uriHandler = LocalUriHandler.current
-    val addLabel = stringResource(R.string.add_water)
-    val undoLabel = stringResource(R.string.undo_water)
+    val addLabel = stringResource(R.string.add_water, defaultAmount)
+    val goalPercent = (progress * 100).roundToInt()
+    val intakeAnnouncement = stringResource(R.string.tracker_intake_announcement, intake, goal, goalPercent)
     val customLabel = stringResource(R.string.custom_water)
+    val undoMessages = remember { SnackbarHostState() }
+    val haptics = LocalHapticFeedback.current
+    val nothingToUndo = stringResource(R.string.nothing_to_undo)
+    var unavailableUndoTaps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(canUndo, unavailableUndoTaps, nothingToUndo) {
+        if (canUndo) unavailableUndoTaps = 0
+        else if (unavailableUndoTaps > 0) undoMessages.showSnackbar(nothingToUndo)
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.today), style = MaterialTheme.typography.bodyMedium)
-            }
-            IconButton(onClick = { showInfoDialog = true }) {
-                Icon(Icons.Outlined.Info, stringResource(R.string.research_title))
-            }
-            IconButton(enabled = !busy, onClick = { confirmReset = true }) {
+            Text(
+                text = stringResource(R.string.app_name),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            ActionIconButton(busy = busy, onClick = { confirmReset = true }) {
                 Icon(Icons.Outlined.Refresh, stringResource(R.string.reset_today))
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val bottleHeight = (maxHeight * 0.41f).coerceIn(112.dp, 220.dp)
+            val bottleHeight = (maxHeight * 0.36f).coerceIn(80.dp, 220.dp)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 WaterBottle(fill, Modifier.height(bottleHeight).aspectRatio(0.56f))
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("$intake", color = ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Text(" / $goal ml", Modifier.padding(bottom = 4.dp), color = Color(0xFF276F88),
-                        fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Column(
+                    Modifier.clearAndSetSemantics {
+                        liveRegion = LiveRegionMode.Polite
+                        contentDescription = intakeAnnouncement
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row {
+                        Text("$intake", Modifier.alignByBaseline(), color = ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text(" / $goal ml", Modifier.alignByBaseline(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        text = stringResource(R.string.tracker_goal_percent, goalPercent),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                 }
-                Text(stringResource(R.string.drunk_today), color = ink, fontSize = 12.sp)
                 Spacer(Modifier.height(18.dp))
+                val actionSpacing = 10.dp
                 Column(
                     modifier = Modifier.fillMaxWidth().widthIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(actionSpacing),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    PrimaryButton(
+                    ActionButton(
                         onClick = { onAddWater(defaultAmount) },
-                        enabled = !busy,
+                        busy = busy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(58.dp)
@@ -148,41 +176,34 @@ fun TrackerScreen(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(actionSpacing)
                     ) {
-                        FilledTonalButton(
-                            onClick = onUndoWater,
-                            enabled = canUndo && !busy,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = ink
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .semantics { contentDescription = undoLabel }
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.Undo,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (canUndo && lastAddedAmount != null) {
-                                    stringResource(R.string.undo_amount, lastAddedAmount)
-                                } else {
-                                    stringResource(R.string.undo)
-                                },
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                        OutlinedButton(
+                        val undoAction = stringResource(R.string.undo)
+                        val undoAmount = lastAddedAmount.takeIf { canUndo }
+                        val undoDescription = if (undoAmount == null) undoAction else stringResource(R.string.undo_water)
+                        HoldConfirmationButton(
+                            text = when {
+                                undoAmount == null -> undoAction
+                                showUndoHint -> stringResource(R.string.hold_to_undo)
+                                else -> stringResource(R.string.undo_amount, undoAmount)
+                            },
+                            modifier = Modifier.weight(1f),
+                            busy = busy,
+                            available = undoAmount != null,
+                            icon = Icons.AutoMirrored.Outlined.Undo,
+                            accessibilityLabel = undoDescription,
+                            confirmationLabel = undoAction,
+                            onShortPress = onShortUndoPress,
+                            onUnavailable = {
+                                haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                                unavailableUndoTaps++
+                            },
+                            onConfirm = onUndoWater
+                        )
+                        ActionButton(
+                            style = ActionStyle.Secondary,
                             onClick = { showCustomDialog = true },
-                            enabled = !busy,
-                            shape = RoundedCornerShape(12.dp),
+                            busy = busy,
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -201,14 +222,21 @@ fun TrackerScreen(
                             )
                         }
                     }
-                }
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = onStatistics) {
-                    Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.statistics))
+                    ActionButton(
+                        onClick = onStatistics,
+                        style = ActionStyle.Secondary,
+                        modifier = Modifier.fillMaxWidth(0.5f).padding(horizontal = actionSpacing / 4)
+                    ) {
+                        Icon(Icons.Outlined.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.statistics), fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
+            SnackbarHost(
+                hostState = undoMessages,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
+            ) { data -> StatusMessage(data.visuals.message) }
         }
     }
     if (showCustomDialog) {
@@ -218,6 +246,7 @@ fun TrackerScreen(
         val isValid = parsedAmount != null && parsedAmount in 1..5000
 
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { showCustomDialog = false },
             title = { Text(stringResource(R.string.custom_water_title)) },
             text = {
@@ -245,7 +274,7 @@ fun TrackerScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         listOf(100, 200, 250, 300, 330, 500).forEach { preset ->
-                            FilterChip(
+                            ChoiceChip(
                                 selected = parsedAmount == preset,
                                 onClick = { customText = preset.toString() },
                                 label = { Text("$preset ml") }
@@ -276,8 +305,9 @@ fun TrackerScreen(
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = isValid && !busy,
+                ActionButton(
+                    enabled = isValid,
+                    busy = busy,
                     onClick = {
                         parsedAmount?.let { amount ->
                             if (saveAsDefault) {
@@ -292,18 +322,18 @@ fun TrackerScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCustomDialog = false }) {
+                ActionButton(style = ActionStyle.Secondary, onClick = { showCustomDialog = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
         )
     }
     if (confirmReset) {
-        AlertDialog(onDismissRequest = { confirmReset = false },
+        AlertDialog(shape = MaterialTheme.shapes.large, onDismissRequest = { confirmReset = false },
             title = { Text(stringResource(R.string.reset_title)) },
             text = { Text(stringResource(R.string.reset_body)) },
-            confirmButton = { TextButton(onClick = { onResetData(); confirmReset = false }) { Text(stringResource(R.string.reset)) } },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
+            confirmButton = { ActionButton(style = ActionStyle.Destructive, busy = busy, onClick = { onResetData(); confirmReset = false }) { Text(stringResource(R.string.reset)) } },
+            dismissButton = { ActionButton(style = ActionStyle.Secondary, onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
     }
 }
 

@@ -1,5 +1,9 @@
 package com.example.focushydrate.ui.screens
 
+import com.example.focushydrate.ui.theme.ActionButton
+import com.example.focushydrate.ui.theme.ActionStyle
+import com.example.focushydrate.ui.theme.MessageTone
+import com.example.focushydrate.ui.theme.StatusMessage
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -10,28 +14,34 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.focushydrate.R
@@ -90,8 +100,6 @@ fun MapScreen(profile: AccountProfile) {
     var feedbackSpot by remember { mutableStateOf<WaterSpot?>(null) }
 
     var message by remember { mutableStateOf<String?>(null) }
-    var demo by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf("all") }
     var adding by rememberSaveable { mutableStateOf(false) }
     var selectedPoint by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var spotToDelete by remember { mutableStateOf<WaterSpot?>(null) }
@@ -124,6 +132,18 @@ fun MapScreen(profile: AccountProfile) {
         onDispose { connectivity?.unregisterNetworkCallback(callback) }
     }
     val snackbarHostState = remember { SnackbarHostState() }
+    val hapticFeedback = LocalHapticFeedback.current
+    val offlineBannerScale = remember { Animatable(1f) }
+    var offlineTapCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(offlineTapCount, online) {
+        offlineBannerScale.snapTo(1f)
+        if (online) {
+            offlineTapCount = 0
+        } else if (offlineTapCount > 0) {
+            offlineBannerScale.animateTo(1.06f, tween(durationMillis = 160))
+            offlineBannerScale.animateTo(1f, tween(durationMillis = 340))
+        }
+    }
     var pointsJson by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(spotsReady, feedbackReady, spots, reports) {
@@ -133,8 +153,10 @@ fun MapScreen(profile: AccountProfile) {
     }
 
     fun requireInternet(): Boolean {
-        message = if (hasInternet()) null else resources.getString(R.string.error_offline)
-        return message == null
+        val connected = hasInternet()
+        message = if (connected) null else resources.getString(R.string.error_offline)
+        if (!connected) hapticFeedback.performHapticFeedback(HapticFeedbackType.Reject)
+        return connected
     }
 
     suspend fun writeToMap(write: suspend () -> Unit): Boolean {
@@ -145,19 +167,19 @@ fun MapScreen(profile: AccountProfile) {
             throw e
         } catch (e: Exception) {
             message = resources.getString(if (hasInternet()) R.string.error_storage else R.string.error_offline)
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.Reject)
             false
         }
     }
 
-    val filterHidesUserSpots = demo && filter != "all" && !adding
     Column(Modifier.fillMaxSize()) {
-        if (!online) Text(stringResource(R.string.error_offline), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
+        val offlineMessage = stringResource(R.string.error_offline)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(stringResource(R.string.map_title), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            Text(stringResource(R.string.point_count, if (filterHidesUserSpots) 0 else spots.size), style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.point_count, spots.size), style = MaterialTheme.typography.labelMedium)
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
@@ -170,79 +192,19 @@ fun MapScreen(profile: AccountProfile) {
             RatingLabel(Color(0xFFC02635), "<50%")
             RatingLabel(Color(0xFF64748B), stringResource(R.string.unrated))
         }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = demo,
-                onClick = { demo = !demo },
-                label = { Text(stringResource(R.string.demo_areas)) }
-            )
-            if (demo) {
-                listOf(
-                    "all" to R.string.filter_all,
-                    "drinkable" to R.string.filter_drinkable,
-                    "not_drinkable" to R.string.filter_not_drinkable
-                ).forEach { (value, title) ->
-                    FilterChip(
-                        selected = filter == value,
-                        onClick = { filter = value },
-                        label = { Text(stringResource(title)) }
-                    )
-                }
-            }
+        val messageInsets = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        if (loaded && spots.isEmpty() && !adding) {
+            StatusMessage(stringResource(R.string.map_no_points), messageInsets, MessageTone.Info)
         }
-        if (demo) {
-            Text(
-                stringResource(R.string.demo_note),
-                Modifier.padding(horizontal = 20.dp),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        if (loaded && filterHidesUserSpots) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    stringResource(R.string.map_no_filtered_points),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                TextButton(onClick = { filter = "all" }) {
-                    Text(stringResource(R.string.map_show_all))
-                }
-            }
-        } else if (loaded && spots.isEmpty() && !adding) {
-            Text(
-                stringResource(R.string.map_no_points),
-                Modifier.padding(horizontal = 20.dp),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        message?.let { text ->
-            Text(
-                text,
-                Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
+        message?.takeUnless { !online && it == offlineMessage }?.let { StatusMessage(it, messageInsets) }
         if (loadError) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.error_load),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodySmall
-                )
-                TextButton(onClick = { dataAttempt++ }) { Text(stringResource(R.string.retry)) }
+            StatusMessage(stringResource(R.string.error_load), messageInsets) {
+                ActionButton(onClick = { dataAttempt++ }) { Text(stringResource(R.string.retry)) }
             }
         }
-        if (mapState == "error") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.map_error), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { ready = false; mapState = "loading"; reload++ }) {
+        if (online && mapState == "error") {
+            StatusMessage(stringResource(R.string.map_error), messageInsets) {
+                ActionButton(onClick = { ready = false; mapState = "loading"; reload++ }) {
                     Text(stringResource(R.string.retry))
                 }
             }
@@ -282,6 +244,7 @@ fun MapScreen(profile: AccountProfile) {
                                                         adding = false
                                                     } else if (hasNearbySpot(spots, lat, lon)) {
                                                         message = resources.getString(R.string.point_too_close)
+                                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Reject)
                                                     } else {
                                                         message = null
                                                         pointName = ""
@@ -313,13 +276,12 @@ fun MapScreen(profile: AccountProfile) {
                     },
                     update = { view ->
                         view.settings.cacheMode = if (online) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_CACHE_ELSE_NETWORK
-                        val points = pointsJson?.let { if (filterHidesUserSpots) "[]" else it }
+                        val points = pointsJson
                         if (ready) {
                             val previous = view.tag as? MapRenderState
-                            val areaFilter = if (demo) filter else "hidden"
-                            val state = MapRenderState(points, translations, areaFilter, adding)
-                            if (previous?.filter != areaFilter || previous.adding != adding || previous.translations != translations) {
-                                view.evaluateJavascript("window.updateControls('$areaFilter', $adding, $translations)", null)
+                            val state = MapRenderState(points, translations, adding)
+                            if (previous?.adding != adding || previous.translations != translations) {
+                                view.evaluateJavascript("window.updateControls($adding, $translations)", null)
                             }
                             if (points != null && (previous == null || previous.points != points || previous.translations != translations)) {
                                 view.evaluateJavascript("window.updateSpots($points, $translations, ${JSONObject.quote(profile.id)})", null)
@@ -330,7 +292,18 @@ fun MapScreen(profile: AccountProfile) {
                     onRelease = { view -> view.stopLoading(); view.destroy() }
                 )
             }
-            if (mapState == "loading") {
+            if (!online) {
+                StatusMessage(
+                    text = offlineMessage,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                        .padding(start = 80.dp, top = 12.dp, end = 24.dp)
+                        .graphicsLayer {
+                            scaleX = offlineBannerScale.value
+                            scaleY = offlineBannerScale.value
+                        },
+                    iconOverride = Icons.Outlined.WifiOff
+                )
+            } else if (mapState == "loading") {
                 Surface(Modifier.align(Alignment.TopCenter).padding(12.dp), shape = MaterialTheme.shapes.medium) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -340,10 +313,26 @@ fun MapScreen(profile: AccountProfile) {
                 }
             }
             if (!adding) {
-                Button(
-                    enabled = online && loaded && ready,
-                    onClick = { if (requireInternet()) adding = true },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 40.dp)
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                ActionButton(
+                    enabled = !online || (loaded && ready),
+                    style = if (online) ActionStyle.Primary else ActionStyle.Muted,
+                    interactionSource = interactionSource,
+                    onClick = {
+                        if (!hasInternet()) {
+                            online = false
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Reject)
+                            offlineTapCount++
+                        } else if (loaded && ready) {
+                            online = true
+                            message = null
+                            adding = true
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                        .padding(end = 24.dp, bottom = 40.dp)
+                        .scale(if (!online && pressed) 0.94f else 1f)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -351,31 +340,17 @@ fun MapScreen(profile: AccountProfile) {
                 }
             }
             if (adding) {
-                ElevatedCard(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 24.dp),
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                StatusMessage(
+                    text = stringResource(R.string.choose_point),
+                    tone = MessageTone.Info,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 24.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ActionButton(
+                        style = ActionStyle.Secondary,
+                        onClick = { adding = false; selectedPoint = null; message = null }
                     ) {
-                        Icon(Icons.Default.LocationOn, contentDescription = null)
-                        Text(
-                            text = stringResource(R.string.choose_point),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        TextButton(onClick = { adding = false; selectedPoint = null; message = null }) {
-                            Text(stringResource(R.string.cancel))
-                        }
+                        Text(stringResource(R.string.cancel))
                     }
                 }
             }
@@ -384,27 +359,9 @@ fun MapScreen(profile: AccountProfile) {
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(start = 16.dp, end = 16.dp, bottom = 104.dp)
             ) { data ->
-                Snackbar(
-                    shape = MaterialTheme.shapes.medium,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Text(data.visuals.message, style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium)
-                    }
-                }
+                StatusMessage(data.visuals.message, tone = MessageTone.Success)
             }
         }
-        Text(
-            stringResource(R.string.map_legend),
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 
     selectedPoint?.let { point ->
@@ -414,6 +371,7 @@ fun MapScreen(profile: AccountProfile) {
         val address = remember(street, buildingNumber, city) { SpotAddress(street, buildingNumber, city) }
         val formatted = address.formatted
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { if (!saving) selectedPoint = null },
             title = { Text(stringResource(R.string.new_point)) },
             text = {
@@ -422,21 +380,21 @@ fun MapScreen(profile: AccountProfile) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(stringResource(R.string.point_body), style = MaterialTheme.typography.bodySmall)
-                    (if (online) message else stringResource(R.string.error_offline))?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    (if (online) message else stringResource(R.string.error_offline))?.let { StatusMessage(it) }
                     OutlinedTextField(
                         value = pointName,
                         onValueChange = { if (it.length <= 80) pointName = it },
                         colors = inputColors(),
-                        enabled = !saving,
+                        readOnly = saving,
                         label = { Text(stringResource(R.string.point_name)) },
                         singleLine = true
                     )
                     AddressField(street, { street = it }, R.string.spot_street,
-                        R.string.street_error, address.streetValid, !saving)
+                        R.string.street_error, address.streetValid, saving)
                     AddressField(buildingNumber, { buildingNumber = it }, R.string.spot_number,
-                        R.string.number_error, address.numberValid, !saving)
+                        R.string.number_error, address.numberValid, saving)
                     AddressField(city, { city = it }, R.string.spot_city,
-                        R.string.city_error, address.cityValid, !saving)
+                        R.string.city_error, address.cityValid, saving)
                     if (formatted != null) {
                         Text(formatted, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                     }
@@ -447,16 +405,18 @@ fun MapScreen(profile: AccountProfile) {
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = online && formatted != null && pointName.isNotBlank() && !saving,
+                ActionButton(
+                    enabled = online && formatted != null && pointName.isNotBlank(),
+                    busy = saving,
                     onClick = {
-                        if (!requireInternet()) return@TextButton
-                        val spot = WaterSpot(UUID.randomUUID().toString(), pointName.trim(), point.first, point.second, profile.id, formatted ?: return@TextButton)
+                        if (saving || !requireInternet()) return@ActionButton
+                        val spot = WaterSpot(UUID.randomUUID().toString(), pointName.trim(), point.first, point.second, profile.id, formatted ?: return@ActionButton)
                         saving = true
                         scope.launch {
                             val ok = writeToMap { store.addSpot(spot) }
                             saving = false
                             if (ok) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                                 message = null
                                 selectedPoint = null
                                 adding = false
@@ -466,7 +426,7 @@ fun MapScreen(profile: AccountProfile) {
                 ) { Text(stringResource(if (saving) R.string.saving else R.string.save)) }
             },
             dismissButton = {
-                TextButton(enabled = !saving, onClick = { selectedPoint = null }) {
+                ActionButton(style = ActionStyle.Secondary, busy = saving, onClick = { selectedPoint = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -475,30 +435,36 @@ fun MapScreen(profile: AccountProfile) {
 
     spotToDelete?.let { spot ->
         AlertDialog(
+            shape = MaterialTheme.shapes.large,
             onDismissRequest = { if (!saving) spotToDelete = null },
             title = { Text(stringResource(R.string.delete_point)) },
             text = {
                 Column {
                     Text(spot.name)
-                    (if (online) message else stringResource(R.string.error_offline))?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    (if (online) message else stringResource(R.string.error_offline))?.let { StatusMessage(it) }
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = online && !saving,
+                ActionButton(
+                    style = ActionStyle.Destructive,
+                    enabled = online,
+                    busy = saving,
                     onClick = {
-                        if (!requireInternet()) return@TextButton
+                        if (saving || !requireInternet()) return@ActionButton
                         saving = true
                         scope.launch {
                             val ok = writeToMap { store.deleteSpot(spot.id) }
                             saving = false
-                            if (ok) spotToDelete = null
+                            if (ok) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                spotToDelete = null
+                            }
                         }
                     }
                 ) { Text(stringResource(R.string.delete)) }
             },
             dismissButton = {
-                TextButton(enabled = !saving, onClick = { spotToDelete = null }) {
+                ActionButton(style = ActionStyle.Secondary, busy = saving, onClick = { spotToDelete = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -509,13 +475,14 @@ fun MapScreen(profile: AccountProfile) {
         FeedbackDialog(
             spot, reports, profile, saving, if (online) message else stringResource(R.string.error_offline), pendingVotes, online,
             onSave = save@{ status, note ->
-                if (!requireInternet()) return@save
+                if (saving || !requireInternet()) return@save
                 saving = true
                 val report = SpotFeedback(spot.id, profile.id, profile.username, status, note, System.currentTimeMillis())
                 scope.launch {
                     val ok = writeToMap { store.saveFeedback(report) }
                     saving = false
                     if (ok) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                         feedbackSpot = null
                         snackbarHostState.showSnackbar(
                             message = resources.getString(R.string.feedback_saved),
@@ -538,11 +505,12 @@ fun MapScreen(profile: AccountProfile) {
                 }
             },
             onDelete = delete@{
-                if (!requireInternet()) return@delete
+                if (saving || !requireInternet()) return@delete
                 saving = true
                 scope.launch {
                     try {
                         if (writeToMap { store.deleteFeedback(spot.id, profile.id) }) {
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                             feedbackSpot = null
                             message = resources.getString(R.string.feedback_deleted)
                         }
@@ -558,7 +526,7 @@ fun MapScreen(profile: AccountProfile) {
 
 @Composable
 private fun AddressField(
-    value: String, onChange: (String) -> Unit, label: Int, error: Int, valid: Boolean, enabled: Boolean
+    value: String, onChange: (String) -> Unit, label: Int, error: Int, valid: Boolean, readOnly: Boolean
 ) {
     var visited by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
@@ -571,7 +539,7 @@ private fun AddressField(
             if (focused) visited = true
         },
         label = { Text(stringResource(label)) },
-        enabled = enabled,
+        readOnly = readOnly,
         singleLine = true,
         colors = inputColors(),
         isError = showError,
@@ -596,10 +564,6 @@ private fun mapTranslations(resources: android.content.res.Resources, online: Bo
     put("zoomOut", resources.getString(R.string.zoom_out))
     put("language", resources.configuration.locales[0].language)
     put("mapLabel", resources.getString(R.string.map_title))
-    put("demoArea", resources.getString(R.string.demo_area))
-    put("demoGreen", resources.getString(R.string.demo_green))
-    put("demoRed", resources.getString(R.string.demo_red))
-    put("demoPopup", resources.getString(R.string.demo_popup))
     put("pointNote", resources.getString(R.string.local_point_note))
     put("pointCount", resources.getString(R.string.point_count))
     put("remove", resources.getString(R.string.delete_point_button))
@@ -613,6 +577,5 @@ private fun mapTranslations(resources: android.content.res.Resources, online: Bo
 private data class MapRenderState(
     val points: String?,
     val translations: String,
-    val filter: String,
     val adding: Boolean
 )

@@ -139,10 +139,10 @@ class FirestoreWaterSpotStore(
     suspend fun deleteSpot(spotId: String) {
         ensureAuth()
         val relatedFeedback = feedbackCollection.whereEqualTo("spotId", spotId).get(Source.SERVER).await()
-        db.runTransaction { transaction ->
-            transaction.delete(spotsCollection.document(spotId))
-            relatedFeedback.documents.forEach { transaction.delete(it.reference) }
-        }.await()
+        relatedFeedback.documents.chunked(10).forEach { documents ->
+            db.runBatch { batch -> documents.forEach { batch.delete(it.reference) } }.await()
+        }
+        spotsCollection.document(spotId).delete().await()
     }
 
     suspend fun deleteFeedback(spotId: String, authorId: String) {
@@ -152,19 +152,19 @@ class FirestoreWaterSpotStore(
 
     suspend fun deleteAccountData(accountId: String) {
         ensureAuth()
-        val ownedSpots = spotsCollection.whereEqualTo("ownerId", accountId).get().await()
-        val ownedIds = ownedSpots.documents.map { it.id }.toSet()
-        val userFeedback = feedbackCollection.whereEqualTo("authorId", accountId).get().await()
-        val spotFeedback = if (ownedIds.isNotEmpty()) {
-            feedbackCollection.whereIn("spotId", ownedIds.take(30)).get().await().documents
-        } else emptyList()
+        val ownedSpots = spotsCollection.whereEqualTo("ownerId", accountId).get(Source.SERVER).await()
+        val userFeedback = feedbackCollection.whereEqualTo("authorId", accountId).get(Source.SERVER).await()
+        val spotFeedback = ownedSpots.documents.map { it.id }.chunked(30).flatMap { ids ->
+            feedbackCollection.whereIn("spotId", ids).get(Source.SERVER).await().documents
+        }
 
-        db.runBatch { batch ->
-            ownedSpots.documents.forEach { batch.delete(it.reference) }
-            (userFeedback.documents + spotFeedback)
-                .distinctBy { it.id }
-                .forEach { batch.delete(it.reference) }
-        }.await()
+        // Keep the spots until their feedback is removed, so ownership checks can still resolve them.
+        (userFeedback.documents + spotFeedback).distinctBy { it.id }.chunked(10).forEach { documents ->
+            db.runBatch { batch -> documents.forEach { batch.delete(it.reference) } }.await()
+        }
+        ownedSpots.documents.chunked(400).forEach { documents ->
+            db.runBatch { batch -> documents.forEach { batch.delete(it.reference) } }.await()
+        }
     }
 
     fun deleteAccountDataBlocking(accountId: String): Boolean =
