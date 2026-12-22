@@ -83,12 +83,24 @@ class HydrationStore(context: Context) {
             if (drinkAt != null) putLong("last_drink_$accountId", drinkAt)
         }
     fun loadGoal(accountId: String): Int = prefs.getInt("goal_$accountId", 2000)
-    fun saveGoal(accountId: String, goal: Int): Boolean = prefs.edit().putInt("goal_$accountId", goal).commit()
+    fun hasGoal(accountId: String) = prefs.contains("goal_$accountId")
+    fun pendingGoal(accountId: String) = prefs.getBoolean("pending_goal_$accountId", false)
+
+    fun saveGoal(accountId: String, goal: Int, history: List<DailyIntake>? = null): Boolean {
+        val editor = if (history == null) prefs.edit() else editHistory(accountId, history, null)
+        return editor.putInt("goal_$accountId", goal).putBoolean("pending_goal_$accountId", true).commit()
+    }
+
+    fun confirmGoal(accountId: String, goal: Int, history: List<DailyIntake>) {
+        editHistory(accountId, history, null).putInt("goal_$accountId", goal)
+            .remove("pending_goal_$accountId").apply()
+    }
     fun lastDrink(accountId: String): Long = prefs.getLong("last_drink_$accountId", 0)
     fun delete(accountId: String): Boolean = prefs.edit()
         .remove(accountId)
         .remove("last_drink_$accountId")
         .remove("goal_$accountId")
+        .remove("pending_goal_$accountId")
         .remove("confirmed_backup_$accountId")
         .remove("undo_portions_$accountId")
         .commit()

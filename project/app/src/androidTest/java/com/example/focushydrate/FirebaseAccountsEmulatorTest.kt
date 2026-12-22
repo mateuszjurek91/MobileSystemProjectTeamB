@@ -57,6 +57,7 @@ class FirebaseAccountsEmulatorTest {
 
             val history = listOf(DailyIntake("2026-01-01", 750))
             val backup = HydrationBackup(profile.id, auth, db)
+            assertEquals(2250, runBlocking { backup.reconcileGoal(2250, false) })
             assertEquals(history, runBlocking { backup.reconcile(history, null) })
             accounts.logout()
             assertNull(accounts.current())
@@ -72,6 +73,9 @@ class FirebaseAccountsEmulatorTest {
                 val secondAccounts = FirebaseAccounts(secondAuth, secondDb)
                 assertEquals(result, secondAccounts.login(email, password))
                 val secondBackup = HydrationBackup(profile.id, secondAuth, secondDb)
+                assertEquals(2250, runBlocking { secondBackup.reconcileGoal(null, false) })
+                assertEquals(2750, runBlocking { secondBackup.reconcileGoal(2750, true) })
+                assertEquals(2750, runBlocking { backup.reconcileGoal(2250, false) })
                 val reset = history.single().copy(millilitres = 0)
                 val nextDay = DailyIntake("2026-01-02", 300)
                 assertEquals(listOf(reset), runBlocking { backup.reconcile(listOf(reset), history) })

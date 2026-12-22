@@ -57,7 +57,7 @@ class FirestoreAccountStorage(
                         "salt" to record.password.salt,
                         "hash" to record.password.hash
                     )
-                    accountsCollection.document(id).set(data).await()
+                    accountsCollection.document(id).set(data, com.google.firebase.firestore.SetOptions.merge()).await()
                 }
             }
 

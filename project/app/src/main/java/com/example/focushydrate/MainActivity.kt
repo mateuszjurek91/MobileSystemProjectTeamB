@@ -270,6 +270,31 @@ private fun AccountHome(
         catch (e: Exception) { error = resources.getString(R.string.error_load) }
     }
 
+    var goalChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(loaded, busy, goal) {
+        if (!loaded || busy || (goalChecked && !store.pendingGoal(profile.id))) return@LaunchedEffect
+        while (isActive) {
+            try {
+                val local = goal.takeIf { store.hasGoal(profile.id) }
+                val result = HydrationBackup(profile.id).reconcileGoal(local, store.pendingGoal(profile.id))
+                if (busy) return@LaunchedEffect
+                if (result != null) {
+                    history = updateGoalForDay(history, today, result)
+                    store.confirmGoal(profile.id, result, history)
+                    goal = result
+                    showBodyMetricsDialog = false
+                }
+                goalChecked = true
+                break
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("HydrationSync", "Goal sync failed", e)
+                delay(30_000)
+            }
+        }
+    }
+
     var rootReady by remember(profile.id) { mutableStateOf(false) }
     LaunchedEffect(profile.id, loaded, history, busy) {
         if (!loaded || busy || (confirmed == history && rootReady)) return@LaunchedEffect
@@ -279,10 +304,12 @@ private fun AccountHome(
                 val backup = HydrationBackup(profile.id)
                 stage = "profiles/reconcile"
                 val local = history
-                val merged = backup.reconcile(local, confirmed)
+                val synced = backup.reconcile(local, confirmed)
+                val merged = if (store.hasGoal(profile.id)) updateGoalForDay(synced, today, goal) else synced
                 if (busy || history != local) return@LaunchedEffect
-                store.saveConfirmedBackup(profile.id, merged)
-                confirmed = merged
+                store.saveConfirmedBackup(profile.id, synced)
+                if (merged != synced) store.save(profile.id, merged, async = true)
+                confirmed = synced
                 history = merged
                 undoStack = undoPortions(today, merged)
                 // Independent of the actual backup so older rules cannot block it.
@@ -304,7 +331,8 @@ private fun AccountHome(
     }
 
     // Oddzielne pytanie o wzrost i wagę po pierwszym zalogowaniu/uruchomieniu
-    LaunchedEffect(loaded, canPromptMetrics, profile.id) {
+    LaunchedEffect(loaded, canPromptMetrics, profile.id, goalChecked) {
+        if (!goalChecked || store.hasGoal(profile.id)) return@LaunchedEffect
         if (loaded && canPromptMetrics && !prefs.getBoolean("asked_body_metrics_${profile.id}", false)) {
             showBodyMetricsDialog = true
         }
@@ -414,18 +442,17 @@ private fun AccountHome(
         }
     }
     fun changeGoal(newGoal: Int) {
-        if (busy || !loaded || newGoal == goal) return
+        if (busy || !loaded || (newGoal == goal && store.hasGoal(profile.id))) return
         busy = true
         scope.launch {
             try {
                 val day = Days.key(); today = day
                 val updatedHistory = updateGoalForDay(history, day, newGoal)
                 val saved = withContext(Dispatchers.IO) {
-                    val goalSaved = store.saveGoal(profile.id, newGoal)
-                    val historySaved = if (updatedHistory != history) store.save(profile.id, updatedHistory, null) else true
-                    goalSaved && historySaved
+                    store.saveGoal(profile.id, newGoal, updatedHistory)
                 }
                 if (saved) {
+                    goalChecked = false
                     goal = newGoal
                     history = updatedHistory
                     error = null
