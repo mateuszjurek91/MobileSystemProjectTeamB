@@ -135,7 +135,7 @@
         <string name="activity_low_desc">Niska: siedzący tryb życia, praca biurowa lub nauka, poniżej 30 min lekkiego ruchu dziennie.</string>
         <string name="activity_medium_desc">Średnia: 2–3 treningi w tygodniu (30–60 min) lub praca w ruchu (ok. 150 min umiarkowanego wysiłku/tydz.).</string>
         <string name="activity_high_desc">Wysoka: 4 lub więcej intensywnych treningów w tygodniu albo ciężka praca fizyczna z wyraźną utratą potu.</string>
-        <string name="research_title">Podstawa obliczeń i źródła naukowe</string>
+    <string name="research_title">Jak obliczamy Twój cel</string>
         <string name="research_summary">Dzienny cel wyliczany jest na podstawie masy ciała, wzrostu oraz poziomu aktywności fizycznej, w oparciu o zalecenia referencyjne spożycia płynów EFSA i National Academies:</string>
         <string name="research_efsa_label">EFSA (2010) — Scientific Opinion on Dietary Reference Values for water (DOI)</string>
         <string name="research_efsa_url">https://doi.org/10.2903/j.efsa.2010.1459</string>

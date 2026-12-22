@@ -135,7 +135,7 @@
     <string name="activity_low_desc">Low: sedentary lifestyle, desk work or studying, under 30 min of light movement per day.</string>
     <string name="activity_medium_desc">Medium: 2–3 workouts per week (30–60 min) or an active job (~150 min of moderate activity/week).</string>
     <string name="activity_high_desc">High: 4+ intense workouts per week or heavy physical work with significant sweating.</string>
-    <string name="research_title">Calculation basis &amp; research</string>
+    <string name="research_title">How we calculate your goal</string>
     <string name="research_summary">Your daily goal is estimated from body weight, height, and physical activity level, aligned with European and US reference fluid intake guidelines:</string>
     <string name="research_efsa_label">EFSA (2010) — Scientific Opinion on Dietary Reference Values for water (DOI)</string>
     <string name="research_efsa_url">https://doi.org/10.2903/j.efsa.2010.1459</string>

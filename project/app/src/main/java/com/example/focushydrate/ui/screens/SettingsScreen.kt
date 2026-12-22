@@ -417,11 +417,12 @@ fun SettingsScreen(
                             }
                         }
                         HorizontalDivider()
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = stringResource(R.string.research_title),
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        var expanded by remember { mutableStateOf(false) }
+                        ActionButton(style = ActionStyle.Secondary, onClick = { expanded = !expanded }) {
+                            Text(stringResource(R.string.research_title))
+                            Text(if (expanded) "  −" else "  +")
+                        }
+                        if (expanded) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = stringResource(R.string.research_summary),
                                 style = MaterialTheme.typography.bodySmall,
