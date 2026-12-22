@@ -69,12 +69,12 @@ class PrototypeUiTest {
                 FocusHydrateTheme { StatisticsScreen(history, "2026-11-06", {}) }
             }
         }
-        compose.onNodeWithContentDescription(context.getString(R.string.day_progress, "2026-11-06", 1500, 2000, 75)).assertExists()
+        compose.onNodeWithContentDescription(context.getString(R.string.day_progress, "2026-11-06", 1500, "2000 ml", 75)).assertExists()
         saveScreenshot("calendar.png")
         compose.onNodeWithText(context.getString(R.string.year)).performScrollTo().performClick()
-        compose.onNodeWithText(context.getString(R.string.chart_monthly)).assertExists()
+        compose.onNodeWithText(context.getString(R.string.chart_monthly, "ml")).assertExists()
         compose.onNodeWithText(context.getString(R.string.all_time)).performScrollTo().performClick()
-        compose.onNodeWithText(context.getString(R.string.chart_monthly)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.chart_monthly, "ml")).performScrollTo().assertIsDisplayed()
         saveScreenshot("chart.png")
     }
     @Test fun trackerAnnouncesActualPortionAndUpdatedProgress() {
@@ -90,9 +90,9 @@ class PrototypeUiTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription(context.getString(R.string.add_water, 400))
+        compose.onNodeWithContentDescription(context.getString(R.string.add_water, "400 ml"))
             .performScrollTo().performClick()
-        compose.onNodeWithContentDescription(context.getString(R.string.tracker_intake_announcement, 400, 2000, 20))
+        compose.onNodeWithContentDescription(context.getString(R.string.tracker_intake_announcement, 400, "2000 ml", 20))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
@@ -109,7 +109,7 @@ class PrototypeUiTest {
                 )
             }
         }
-        val add = compose.onNodeWithContentDescription(context.getString(R.string.add_water, 250))
+        val add = compose.onNodeWithContentDescription(context.getString(R.string.add_water, "250 ml"))
         val custom = compose.onNodeWithContentDescription(context.getString(R.string.custom_water))
         val undo = compose.onNodeWithContentDescription(context.getString(R.string.undo_water))
         add.performScrollTo()

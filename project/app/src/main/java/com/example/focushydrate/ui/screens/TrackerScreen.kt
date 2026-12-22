@@ -92,13 +92,14 @@ fun TrackerScreen(
     onShortUndoPress: () -> Unit = {}
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
+    val unit = LocalVolume.current
     val progress = if (goal > 0) intake.toDouble() / goal else 0.0
     val fill = progress.coerceIn(0.0, 1.0).toFloat()
     var confirmReset by remember { mutableStateOf(false) }
     var showCustomDialog by remember { mutableStateOf(false) }
-    val addLabel = stringResource(R.string.add_water, defaultAmount)
+    val addLabel = stringResource(R.string.add_water, unit.format(defaultAmount))
     val goalPercent = (progress * 100).roundToInt()
-    val intakeAnnouncement = stringResource(R.string.tracker_intake_announcement, intake, goal, goalPercent)
+    val intakeAnnouncement = stringResource(R.string.tracker_intake_announcement, unit.number(intake), unit.format(goal), goalPercent)
     val customLabel = stringResource(R.string.custom_water)
     val undoMessages = remember { SnackbarHostState() }
     val haptics = LocalHapticFeedback.current
@@ -137,8 +138,8 @@ fun TrackerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row {
-                        Text("$intake", Modifier.alignByBaseline(), color = ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                        Text(" / $goal ml", Modifier.alignByBaseline(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text(unit.number(intake), Modifier.alignByBaseline(), color = ink, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text(" / " + unit.format(goal), Modifier.alignByBaseline(), color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Text(
@@ -169,7 +170,7 @@ fun TrackerScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "+ $defaultAmount ml",
+                            "+ " + unit.format(defaultAmount),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -185,7 +186,7 @@ fun TrackerScreen(
                             text = when {
                                 undoAmount == null -> undoAction
                                 showUndoHint -> stringResource(R.string.hold_to_undo)
-                                else -> stringResource(R.string.undo_amount, undoAmount)
+                                else -> stringResource(R.string.undo_amount, unit.number(undoAmount))
                             },
                             modifier = Modifier.weight(1f),
                             busy = busy,
@@ -242,7 +243,7 @@ fun TrackerScreen(
     if (showCustomDialog) {
         var customText by remember { mutableStateOf("") }
         var saveAsDefault by remember { mutableStateOf(false) }
-        val parsedAmount = customText.toIntOrNull()
+        val parsedAmount = unit.parse(customText)
         val isValid = parsedAmount != null && parsedAmount in 1..5000
 
         AlertDialog(
@@ -255,17 +256,18 @@ fun TrackerScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        stringResource(R.string.custom_water_hint),
+                        stringResource(R.string.custom_water_hint, unit.number(1), unit.format(5000)),
                         style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = customText,
-                        onValueChange = { customText = it.filter(Char::isDigit).take(4) },
+                        onValueChange = { if (it.matches(Regex("[0-9]{0,4}([.,][0-9]{0,3})?")) &&
+                            (unit != VolumeUnit.ML || it.all(Char::isDigit))) customText = it },
                         label = { Text(stringResource(R.string.custom_water_label)) },
-                        suffix = { Text("ml") },
+                        suffix = { Text(unit.label) },
                         singleLine = true,
                         colors = inputColors(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = if (unit == VolumeUnit.ML) KeyboardType.Number else KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth()
                     )
                     FlowRow(
@@ -276,8 +278,8 @@ fun TrackerScreen(
                         listOf(100, 200, 250, 300, 330, 500).forEach { preset ->
                             ChoiceChip(
                                 selected = parsedAmount == preset,
-                                onClick = { customText = preset.toString() },
-                                label = { Text("$preset ml") }
+                                onClick = { customText = unit.number(preset) },
+                                label = { Text(unit.format(preset)) }
                             )
                         }
                     }
@@ -331,7 +333,7 @@ fun TrackerScreen(
     if (confirmReset) {
         AlertDialog(shape = MaterialTheme.shapes.large, onDismissRequest = { confirmReset = false },
             title = { Text(stringResource(R.string.reset_title)) },
-            text = { Text(stringResource(R.string.reset_body)) },
+            text = { Text(stringResource(R.string.reset_body, unit.label)) },
             confirmButton = { ActionButton(style = ActionStyle.Destructive, busy = busy, onClick = { onResetData(); confirmReset = false }) { Text(stringResource(R.string.reset)) } },
             dismissButton = { ActionButton(style = ActionStyle.Secondary, onClick = { confirmReset = false }) { Text(stringResource(R.string.cancel)) } })
     }

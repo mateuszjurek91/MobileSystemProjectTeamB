@@ -465,6 +465,11 @@ private fun AccountHome(
             finally { busy = false }
         }
     }
+    val unitKey = "volume_unit_${profile.id}"
+    var unit by remember {
+        mutableStateOf(VolumeUnit.entries.find { it.name == prefs.getString(unitKey, null) } ?: VolumeUnit.ML)
+    }
+    CompositionLocalProvider(LocalVolume provides unit) {
     Column(Modifier.fillMaxSize()) {
         error?.let { StatusMessage(it, Modifier.padding(12.dp)) }
         if (!loaded) {
@@ -493,6 +498,10 @@ private fun AccountHome(
                     onShortUndoPress = { shortUndoAttempts = (shortUndoAttempts + 1).coerceAtMost(3) }
                 )
                 Screen.Settings -> SettingsScreen(goal, profile, accounts, language, onLanguage, onProfile,
+                    onUnitChange = {
+                        unit = it
+                        prefs.edit().putString(unitKey, it.name).apply()
+                    },
                     onGoalChange = { changeGoal(it) },
                     onDelete = { password ->
                         when {
@@ -507,6 +516,7 @@ private fun AccountHome(
                                     val mapCleared = WaterSpotStore(context.applicationContext).deleteAccountData(profile.id)
                                     val remindersCleared = ReminderStore(context.applicationContext).delete(profile.id)
                                     val preferencesCleared = prefs.edit()
+                                        .remove(unitKey)
                                         .remove("map_${profile.id}")
                                         .remove("default_amount_${profile.id}")
                                         .remove("asked_body_metrics_${profile.id}")
@@ -528,6 +538,8 @@ private fun AccountHome(
             if (it == Screen.Tracker) statistics = false
             currentScreen = it
         }
+    }
+
     }
 
     if (showBodyMetricsDialog) {
@@ -614,9 +626,9 @@ private fun AccountHome(
                         ) {
                             Text(
                                 text = if (isPolish) {
-                                    "Sugerowany cel dzienny: $calculatedGoal ml"
+                                    "Sugerowany cel dzienny: ${unit.format(calculatedGoal)}"
                                 } else {
-                                    "Suggested daily goal: $calculatedGoal ml"
+                                    "Suggested daily goal: ${unit.format(calculatedGoal)}"
                                 },
                                 modifier = Modifier.padding(12.dp),
                                 style = MaterialTheme.typography.bodyMedium,

@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.sp
 import com.example.focushydrate.R
 import com.example.focushydrate.data.*
 import java.text.DateFormatSymbols
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import kotlin.math.sin
@@ -61,7 +60,7 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
     val lookup = remember(history) { history.associateBy { it.day } }
     val points = remember(history, range, today) { historyPoints(history, range, today) }
     val total = points.sumOf { it.millilitres }
-    val number = NumberFormat.getIntegerInstance(locale)
+    val unit = LocalVolume.current
     val motion = rememberWaterMotion(slots.any { day ->
         val progress = lookup[day]?.progress ?: 0f
         day != null && day <= today && progress > 0f && progress < 1f
@@ -91,11 +90,11 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                 )
             }
         }
-        val totalLabel = stringResource(R.string.total_intake, number.format(total))
+        val totalLabel = stringResource(R.string.total_intake, unit.format(total))
         val dayCount = remember(history, range, today) {
             inclusiveDayCount(rangeStart(history, range, today), today)
         }
-        val averageLabel = stringResource(R.string.daily_average, (total / dayCount).toInt())
+        val averageLabel = stringResource(R.string.daily_average, unit.format(total / dayCount))
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(totalLabel, fontWeight = FontWeight.SemiBold)
@@ -109,7 +108,7 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                         points.firstOrNull()?.let { Text(SimpleDateFormat(pattern, locale).format(Days.calendar(it.day).time), fontSize = 12.sp) }
                         points.lastOrNull()?.let { Text(SimpleDateFormat(pattern, locale).format(Days.calendar(it.day).time), fontSize = 12.sp) }
                     }
-                    Text(stringResource(if (range == HistoryRange.WEEK || range == HistoryRange.MONTH) R.string.chart_daily else R.string.chart_monthly),
+                    Text(stringResource(if (range == HistoryRange.WEEK || range == HistoryRange.MONTH) R.string.chart_daily else R.string.chart_monthly, unit.label),
                         style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text(stringResource(R.string.no_entries_in_period))
@@ -138,8 +137,8 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                 val selectedDate = SimpleDateFormat("d MMMM yyyy", locale).format(Days.calendar(selected).time)
                 if (selectedEntry != null) {
                     Text(
-                        stringResource(R.string.day_progress, selectedDate, selectedEntry.millilitres,
-                            selectedEntry.goal, (selectedEntry.progress * 100).toInt()),
+                        stringResource(R.string.day_progress, selectedDate, unit.number(selectedEntry.millilitres),
+                            unit.format(selectedEntry.goal), (selectedEntry.progress * 100).toInt()),
                         style = MaterialTheme.typography.bodyMedium
                     )
                 } else {
@@ -155,7 +154,7 @@ fun StatisticsScreen(history: List<DailyIntake>, today: String, onBack: () -> Un
                                 val fraction = if (future) 0f else entry?.progress ?: 0f
                                 val label = if (future) "$day · ${stringResource(R.string.future_day)}"
                                     else if (entry == null) "$day: ${stringResource(R.string.no_entry)}"
-                                    else stringResource(R.string.day_progress, day, entry.millilitres, entry.goal, (fraction * 100).toInt())
+                                    else stringResource(R.string.day_progress, day, unit.number(entry.millilitres), unit.format(entry.goal), (fraction * 100).toInt())
                                 val shape = RoundedCornerShape(10.dp)
                                 val selection = if (day == selected) {
                                     Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
@@ -232,7 +231,7 @@ private fun IntakeChart(points: List<ChartPoint>, description: String) {
     val lineColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     Column {
-        Text("$max ml", fontSize = 11.sp)
+        Text(LocalVolume.current.format(max), fontSize = 11.sp)
         Canvas(Modifier.fillMaxWidth().height(190.dp).semantics { contentDescription = description }) {
             val margin = 10.dp.toPx()
             val width = size.width - margin * 2
@@ -250,6 +249,6 @@ private fun IntakeChart(points: List<ChartPoint>, description: String) {
             drawPath(path, lineColor, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
             if (positions.size <= 31) positions.forEach { drawCircle(lineColor, 3.dp.toPx(), it) }
         }
-        Text("0 ml", fontSize = 11.sp)
+        Text(LocalVolume.current.format(0), fontSize = 11.sp)
     }
 }

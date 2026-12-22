@@ -63,7 +63,7 @@ class FirebaseAppFlowTest {
                         compose.onAllNodesWithText("Pomiń").fetchSemanticsNodes().isNotEmpty()
                 }
                 compose.onNode(hasText("Skip") or hasText("Pomiń")).performClick()
-                compose.onNodeWithContentDescription(context.getString(R.string.add_water, 250)).performScrollTo().performClick()
+                compose.onNodeWithContentDescription(context.getString(R.string.add_water, "250 ml")).performScrollTo().performClick()
                 val uid = requireNotNull(auth.currentUser).uid
                 compose.waitUntil(10_000) {
                     store.load(uid).any { it.day == Days.key() && it.millilitres == 250 }

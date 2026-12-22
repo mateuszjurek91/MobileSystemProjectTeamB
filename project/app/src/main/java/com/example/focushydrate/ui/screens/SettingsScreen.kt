@@ -49,8 +49,10 @@ fun SettingsScreen(
     onDelete: (String) -> AccountResult,
     onResetData: () -> Unit,
     dataBusy: Boolean = false,
+    onUnitChange: (VolumeUnit) -> Unit = {},
     onGoalChange: (Int) -> Unit = {}
 ) {
+    val unit = LocalVolume.current
     var editing by remember { mutableStateOf<String?>(null) }
     var value by remember { mutableStateOf("") }
     var currentPassword by remember { mutableStateOf("") }
@@ -140,7 +142,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "$goal ml",
+                            text = unit.format(goal),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -153,6 +155,15 @@ fun SettingsScreen(
                     }
                 }
             )
+        }
+        Text(stringResource(R.string.volume_units), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VolumeUnit.entries.forEach { option ->
+                com.example.focushydrate.ui.theme.ChoiceChip(
+                    selected = unit == option, enabled = !operationPending,
+                    onClick = { onUnitChange(option) }, label = { Text(option.label) }
+                )
+            }
         }
         ReminderSettings(profile.id, blocked = operationPending)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -208,7 +219,7 @@ fun SettingsScreen(
     }
 
     if (showGoalDialog) {
-        var selectedGoal by remember { mutableIntStateOf(goal) }
+        var selectedGoal by remember(goal) { mutableIntStateOf(goal) }
         var showCalculator by remember { mutableStateOf(false) }
         var weight by remember { mutableStateOf("") }
         var height by remember { mutableStateOf("") }
@@ -240,17 +251,17 @@ fun SettingsScreen(
                             style = ActionStyle.Tonal,
                             modifier = Modifier.heightIn(min = 44.dp),
                             onClick = { selectedGoal = (selectedGoal - 250).coerceAtLeast(1000) }
-                        ) { Text("-250", fontWeight = FontWeight.Bold) }
+                        ) { Text("-" + unit.number(250), fontWeight = FontWeight.Bold) }
                         Text(
-                            text = "$selectedGoal ml",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = unit.format(selectedGoal),
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         ActionButton(
                             style = ActionStyle.Tonal,
                             modifier = Modifier.heightIn(min = 44.dp),
                             onClick = { selectedGoal = (selectedGoal + 250).coerceAtMost(5000) }
-                        ) { Text("+250", fontWeight = FontWeight.Bold) }
+                        ) { Text("+" + unit.number(250), fontWeight = FontWeight.Bold) }
                     }
                     if (!showCalculator) {
                         ActionButton(
@@ -469,7 +480,7 @@ fun SettingsScreen(
             shape = MaterialTheme.shapes.large,
             onDismissRequest = { confirmReset = false },
             title = { Text(stringResource(R.string.reset_title)) },
-            text = { Text(stringResource(R.string.reset_body)) },
+            text = { Text(stringResource(R.string.reset_body, unit.label)) },
             confirmButton = {
                 ActionButton(style = ActionStyle.Destructive, onClick = { onResetData(); confirmReset = false }) {
                     Text(stringResource(R.string.reset))
