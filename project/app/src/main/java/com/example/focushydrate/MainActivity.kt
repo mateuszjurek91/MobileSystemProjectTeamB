@@ -87,6 +87,20 @@ fun HydrationApp(trackerRequest: Int = 0) {
     var notificationPromptFinished by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    var locationPromptFinished by remember { mutableStateOf(false) }
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { locationPromptFinished = true }
+
+    LaunchedEffect(notificationPromptFinished) {
+        if (!notificationPromptFinished) return@LaunchedEffect
+        if (!launchPrefs.getBoolean("asked_location", false) && !hasLocationPermission(context)) {
+            launchPrefs.edit().putBoolean("asked_location", true).apply()
+            locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION))
+        } else locationPromptFinished = true
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -189,7 +203,7 @@ fun HydrationApp(trackerRequest: Int = 0) {
                         language = language,
                         onLanguage = onLanguage,
                         trackerRequest = trackerRequest,
-                        canPromptMetrics = notificationPromptFinished,
+                        canPromptMetrics = locationPromptFinished,
                         onProfile = { profile = it }
                     )
                 }
@@ -466,6 +480,7 @@ private fun AccountHome(
                                     val mapCleared = WaterSpotStore(context.applicationContext).deleteAccountData(profile.id)
                                     val remindersCleared = ReminderStore(context.applicationContext).delete(profile.id)
                                     val preferencesCleared = prefs.edit()
+                                        .remove("map_${profile.id}")
                                         .remove("default_amount_${profile.id}")
                                         .remove("asked_body_metrics_${profile.id}")
                                         .remove("weight_${profile.id}")

@@ -59,6 +59,9 @@ import java.util.UUID
 fun MapScreen(profile: AccountProfile) {
     val resources = LocalResources.current
     val context = LocalContext.current
+    val position = rememberMapPosition()
+    val prefs = remember { context.getSharedPreferences("focushydrate_ui_prefs", 0) }
+    val cameraKey = "map_" + profile.id
     val connectivity = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     fun hasInternet(): Boolean =
         connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
@@ -233,7 +236,26 @@ fun MapScreen(profile: AccountProfile) {
                                     if (!request.isForMainFrame) return true
                                     if (url.scheme == "focushydrate") {
                                         when (url.host) {
-                                            "ready" -> ready = true
+                                            "ready" -> {
+                                                val saved = prefs.getString(cameraKey, null)?.split(",")
+                                                val lat = saved?.getOrNull(0)?.toDoubleOrNull()
+                                                val lon = saved?.getOrNull(1)?.toDoubleOrNull()
+                                                val zoom = saved?.getOrNull(2)?.toIntOrNull()
+                                                if (lat != null && lon != null && validCoordinates(lat, lon) &&
+                                                    zoom != null && zoom in 2..19) {
+                                                    view.evaluateJavascript("window.restoreCamera($lat,$lon,$zoom)", null)
+                                                }
+                                                ready = true
+                                            }
+                                            "camera" -> {
+                                                val lat = url.getQueryParameter("lat")?.toDoubleOrNull()
+                                                val lon = url.getQueryParameter("lon")?.toDoubleOrNull()
+                                                val zoom = url.getQueryParameter("zoom")?.toIntOrNull()
+                                                if (lat != null && lon != null && validCoordinates(lat, lon) &&
+                                                    zoom != null && zoom in 2..19) {
+                                                    prefs.edit().putString(cameraKey, "$lat,$lon,$zoom").apply()
+                                                }
+                                            }
                                             "loaded" -> mapState = "loaded"
                                             "error" -> mapState = "error"
                                             "add" -> {
@@ -279,7 +301,11 @@ fun MapScreen(profile: AccountProfile) {
                         val points = pointsJson
                         if (ready) {
                             val previous = view.tag as? MapRenderState
-                            val state = MapRenderState(points, translations, adding)
+                            val state = MapRenderState(points, translations, adding, position)
+                            if (previous?.position != position) {
+                                val coordinates = position?.let { it.latitude.toString() + "," + it.longitude } ?: ""
+                                view.evaluateJavascript("window.showPosition($coordinates)", null)
+                            }
                             if (previous?.adding != adding || previous.translations != translations) {
                                 view.evaluateJavascript("window.updateControls($adding, $translations)", null)
                             }
@@ -577,5 +603,6 @@ private fun mapTranslations(resources: android.content.res.Resources, online: Bo
 private data class MapRenderState(
     val points: String?,
     val translations: String,
-    val adding: Boolean
+    val adding: Boolean,
+    val position: android.location.Location?
 )

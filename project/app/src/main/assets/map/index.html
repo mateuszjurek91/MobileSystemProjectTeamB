@@ -109,6 +109,30 @@
       }).bindPopup(list).addTo(clusterLayer).getElement().setAttribute("aria-label", label);
     }
   }
+  let userMarker;
+  window.restoreCamera = (lat, lon, zoom) => {
+    fittedSpots = true;
+    map.setView([lat, lon], zoom, {animate:false});
+  };
+  window.showPosition = (lat, lon) => {
+    if (lat === undefined) {
+      if (userMarker) userMarker.remove();
+      userMarker = null;
+    } else if (userMarker) {
+      userMarker.setLatLng([lat, lon]);
+    } else {
+      userMarker = L.circleMarker([lat, lon], {
+        radius:9, weight:3, color:'#fff', fillColor:'#1764e8', fillOpacity:1,
+        interactive:false, pane:'markerPane'
+      }).addTo(map);
+      window.restoreCamera(lat, lon, 16);
+    }
+  };
+  map.on('moveend', () => {
+    fittedSpots = true;
+    const center = map.getCenter().wrap();
+    send('camera', {lat:center.lat, lon:center.lng, zoom:map.getZoom()});
+  });
   map.on('zoomend', groupNearbySpots);
   window.updateSpots = (spots, text, accountId) => {
       pointCountLabel = text.pointCount;

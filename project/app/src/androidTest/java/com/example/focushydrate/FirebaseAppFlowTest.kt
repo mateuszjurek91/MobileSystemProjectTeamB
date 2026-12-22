@@ -25,6 +25,7 @@ class FirebaseAppFlowTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("firebaseEmulators") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val launchPrefs = context.getSharedPreferences("app_launch_prefs", Context.MODE_PRIVATE)
+        val previousLocation = launchPrefs.all["asked_location"] as? Boolean
         val hadPrompt = launchPrefs.contains("asked_notification_permission")
         val previousPrompt = launchPrefs.getBoolean("asked_notification_permission", false)
         val original = FirebaseApp.getInstance()
@@ -43,7 +44,7 @@ class FirebaseAppFlowTest {
             signOut()
         }
         FirebaseFirestore.getInstance(demo).useEmulator("127.0.0.1", 8080)
-        launchPrefs.edit().putBoolean("asked_notification_permission", true).commit()
+        launchPrefs.edit().putBoolean("asked_location", true).putBoolean("asked_notification_permission", true).commit()
         val store = HydrationStore(context)
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -93,6 +94,8 @@ class FirebaseAppFlowTest {
             demo.delete()
             FirebaseApp.initializeApp(context, originalOptions)
             val edit = launchPrefs.edit()
+            if (previousLocation == null) edit.remove("asked_location")
+            else edit.putBoolean("asked_location", previousLocation)
             if (hadPrompt) edit.putBoolean("asked_notification_permission", previousPrompt)
             else edit.remove("asked_notification_permission")
             edit.commit()
