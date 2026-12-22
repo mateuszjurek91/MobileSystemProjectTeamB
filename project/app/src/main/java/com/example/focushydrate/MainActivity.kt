@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun attachBaseContext(newBase: Context) { super.attachBaseContext(AppLanguage.wrap(newBase)) }
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_FocusHydrate)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (intent.getBooleanExtra("open_tracker", false)) {

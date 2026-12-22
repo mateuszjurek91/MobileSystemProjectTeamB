@@ -2,4 +2,7 @@
 <resources>
 
     <style name="Theme.FocusHydrate" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="FocusLaunch" parent="Theme.FocusHydrate">
+        <item name="android:windowBackground">@drawable/focus_launch</item>
+    </style>
 </resources>

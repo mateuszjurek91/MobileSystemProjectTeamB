@@ -14,9 +14,9 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/focus_icon"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/focus_icon"
         android:supportsRtl="true"
         android:theme="@style/Theme.FocusHydrate">
         <receiver android:name=".reminders.ReminderReceiver" android:exported="false">
@@ -34,7 +34,7 @@
             android:screenOrientation="portrait"
             android:exported="true"
             android:label="@string/app_name"
-            android:theme="@style/Theme.FocusHydrate"
+            android:theme="@style/FocusLaunch"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

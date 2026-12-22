@@ -1,0 +1,6 @@
+<resources>
+    <style name="FocusLaunch" parent="Theme.FocusHydrate">
+        <item name="android:windowSplashScreenBackground">@color/focus_teal</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/focus_mark</item>
+    </style>
+</resources>
