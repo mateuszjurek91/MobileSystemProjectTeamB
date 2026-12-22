@@ -418,7 +418,7 @@ private fun TimeBox(
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick = onClick,
+        onClick = com.example.focushydrate.ui.theme.audible(onClick),
         enabled = enabled,
         modifier = modifier.semantics { selected = active },
         shape = RoundedCornerShape(12.dp),

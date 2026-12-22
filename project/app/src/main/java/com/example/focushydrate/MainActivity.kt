@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
             trackerRequest++
             intent.removeExtra("open_tracker")
         }
-        setContent { FocusHydrateTheme { Surface { HydrationApp(trackerRequest) } } }
+        setContent { FocusHydrateTheme { Surface { com.example.focushydrate.ui.theme.WithSounds { HydrationApp(trackerRequest) } } } }
     }
 }
 
@@ -225,6 +225,7 @@ private fun AccountHome(
     val context = LocalContext.current
     val resources = LocalResources.current
     val haptics = LocalHapticFeedback.current
+    val sounds = com.example.focushydrate.ui.theme.LocalSounds.current
     val store = remember { HydrationStore(context.applicationContext) }
     val prefs = remember { context.applicationContext.getSharedPreferences("focushydrate_ui_prefs", Context.MODE_PRIVATE) }
     var history by remember { mutableStateOf<List<DailyIntake>>(emptyList()) }
@@ -373,6 +374,7 @@ private fun AccountHome(
                 }
                 if (saved) {
                     history = next
+                    if (previous < goal && previous + added >= goal) sounds?.celebrate()
                     if (today == day) undoStack = portions
                     error = null
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -685,7 +687,7 @@ private fun HydrationNavigation(currentScreen: Screen, onSelect: (Screen) -> Uni
         Screen.entries.forEach { screen ->
             NavigationBarItem(
                 selected = currentScreen == screen,
-                onClick = { onSelect(screen) },
+                onClick = com.example.focushydrate.ui.theme.audible { onSelect(screen) },
                 icon = { Icon(screen.icon, contentDescription = null) },
                 label = { Text(stringResource(screen.titleRes)) },
                 colors = NavigationBarItemDefaults.colors(

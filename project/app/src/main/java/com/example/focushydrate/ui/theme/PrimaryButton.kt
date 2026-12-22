@@ -39,7 +39,7 @@ internal fun ActionButton(
     if (style == ActionStyle.Secondary) {
         val buttonColors = ButtonDefaults.outlinedButtonColors()
         OutlinedButton(
-            onClick = onClick,
+            onClick = audible(onClick),
             modifier = touchTarget,
             enabled = enabled && !busy,
             shape = shape,
@@ -68,7 +68,7 @@ internal fun ActionButton(
             else -> ButtonDefaults.buttonColors()
         }
         Button(
-            onClick = onClick,
+            onClick = audible(onClick),
             modifier = touchTarget,
             enabled = enabled && !busy,
             shape = shape,
@@ -92,7 +92,7 @@ internal fun ActionIconButton(
 ) {
     val colors = IconButtonDefaults.filledTonalIconButtonColors()
     FilledTonalIconButton(
-        onClick = onClick,
+        onClick = audible(onClick),
         enabled = enabled && !busy,
         shape = MaterialTheme.shapes.small,
         colors = if (enabled && busy) colors.copy(
@@ -115,7 +115,7 @@ internal fun ChoiceChip(
     val colors = MaterialTheme.colorScheme
     FilterChip(
         selected = selected,
-        onClick = onClick,
+        onClick = audible(onClick),
         label = label,
         leadingIcon = leadingIcon,
         modifier = modifier,

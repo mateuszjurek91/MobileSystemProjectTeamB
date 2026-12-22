@@ -76,7 +76,7 @@ internal fun HoldConfirmationButton(
     var touching by remember { mutableStateOf(false) }
     var shortPress by remember { mutableIntStateOf(0) }
     var previewedPress by remember { mutableIntStateOf(0) }
-    val currentOnConfirm by rememberUpdatedState(onConfirm)
+    val currentOnConfirm by rememberUpdatedState(audible(onConfirm))
     val currentOnShortPress by rememberUpdatedState(onShortPress)
     val currentOnUnavailable by rememberUpdatedState(onUnavailable)
     val recordShortPress = {
