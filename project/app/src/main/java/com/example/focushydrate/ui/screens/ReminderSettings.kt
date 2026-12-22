@@ -336,17 +336,13 @@ fun ReminderSettings(accountId: String, blocked: Boolean = false) {
         }
     }
 
-    // Dialog zegara (TimePicker)
     val isStartDialog = pickingStart
     val currentPlan = plan
     if (isStartDialog != null && currentPlan != null) {
         val initialMinutes = if (isStartDialog) currentPlan.startMinute else (currentPlan.endMinute % 1440)
-        val timeState = rememberTimePickerState(
-            initialHour = initialMinutes / 60,
-            initialMinute = initialMinutes % 60,
-            is24Hour = true
-        )
-        val picked = timeState.hour * 60 + timeState.minute
+        var hour by remember { mutableIntStateOf(initialMinutes / 60) }
+        var minute by remember { mutableIntStateOf(initialMinutes % 60) }
+        val picked = hour * 60 + minute
         val end = if (picked == 0) 1440 else picked
         val valid = if (isStartDialog) picked < currentPlan.endMinute else end > currentPlan.startMinute
         AlertDialog(
@@ -361,13 +357,12 @@ fun ReminderSettings(accountId: String, blocked: Boolean = false) {
             },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TimePicker(
-                        state = timeState,
-                        colors = TimePickerDefaults.colors(
-                            timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primary,
-                            timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        TimeWheel(23, hour, R.string.hours) { hour = it }
+                        Text(":", style = MaterialTheme.typography.headlineMedium)
+                        TimeWheel(59, minute, R.string.minutes) { minute = it }
+                    }
                     if (!valid) {
                         StatusMessage(stringResource(R.string.reminder_time_order))
                     }
@@ -390,6 +385,26 @@ fun ReminderSettings(accountId: String, blocked: Boolean = false) {
             }
         )
     }
+}
+
+@Composable
+private fun TimeWheel(max: Int, initial: Int, label: Int, change: (Int) -> Unit) {
+    val description = stringResource(label)
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = Modifier.width(100.dp).height(160.dp),
+        factory = { context ->
+            android.widget.NumberPicker(context).apply {
+                contentDescription = description
+                descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                minValue = 0
+                maxValue = max
+                displayedValues = Array(max + 1) { it.toString().padStart(2, '0') }
+                value = initial
+                wrapSelectorWheel = true
+                setOnValueChangedListener { _, _, next -> change(next) }
+            }
+        }
+    )
 }
 
 @Composable

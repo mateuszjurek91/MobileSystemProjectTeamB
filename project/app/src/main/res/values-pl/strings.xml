@@ -164,4 +164,6 @@
     <string name="reminder_status_today">Następne dziś o %1$s</string>
     <string name="reminder_status_tomorrow">Następne jutro o %1$s</string>
     <string name="reminder_status_date">Następne %1$s</string>
+    <string name="hours">Godziny</string>
+    <string name="minutes">Minuty</string>
 </resources>
